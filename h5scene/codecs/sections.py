@@ -41,12 +41,11 @@ FRAME_SHAPE = {"K": (3, 3), "T": (4, 4)}
 #   cols: 1 = stored 1-D, (N,) — otherwise (N, cols).
 #   chunk_rows: rows per chunk (the sweep pinned 262144 for the (M,3) point
 #          attributes, 65536 for ptnum; unswept rows default to 65536).
-# Filter + chunk policy (the sweep in tests/probes/geo/README.md, run on
-# 5 sample plys): every multi-byte
+# Filter + chunk policy (measured, see docs/compression.md): every multi-byte
 # type (P, N, ptnum, …) gzip4 + SHUFFLE — deliberately kept
 # consistent with /depth and the library convention although the sweep
 # measured gzip6+shuffle marginally faster for P/N (owner decision, recorded
-# in tests/probes/geo/README.md); 1-byte types (Cd, …) plain gzip4 (shuffle
+# in docs/compression.md); 1-byte types (Cd, …) plain gzip4 (shuffle
 # has nothing to split, same reasoning as 'mask').
 GeoSpec = namedtuple("GeoSpec",
                      "level dtype cols compression compression_opts shuffle chunk_rows")

@@ -1,20 +1,13 @@
 """Regression tests pinning the per-section compression decisions (2026-11-12).
 
-Every filter choice below was measured on real probe data (see tests/probes/README.md
-and the docstrings in h5scene/__init__.py); these tests keep the choices from
+Every filter choice below was measured on real data (see docs/compression.md); these tests keep the choices from
 silently drifting when the writer changes. Rerun: pixi run -e test test.
 """
 
-from pathlib import Path
 import numpy as np
 import h5py
-import pytest
 
 from h5scene import H5Cam, H5Geo  # noqa: E402
-
-PROBES = Path(__file__).resolve().parent / "probes"
-DEPTH_PROBE = PROBES / "depth_mm.npy"
-RGB_PROBE = PROBES / "crop.jpg"
 
 H, W = 64, 128
 
@@ -39,7 +32,7 @@ def _full_scene(tmp_path):
 
 def test_depth_filters_gzip_shuffle(tmp_path):
     """uint16 mm values stay under one high byte -> shuffle gives gzip long
-    runs: measured 3200->1025 KB on a 2x2 640x640 probe (vs 1283 KB plain gzip)."""
+    runs: measured 3200->1025 KB on a 2x2 640x640 sample (vs 1283 KB plain gzip)."""
     s, out = _full_scene(tmp_path)
     s.close()
     import h5py
@@ -53,7 +46,7 @@ def test_depth_filters_gzip_shuffle(tmp_path):
 def test_mask_filters_gzip_no_shuffle(tmp_path):
     """bool = 1 byte/pixel: the shuffle byte-permute filter has nothing to
     split (measured identical size on/off) and runs of 0/1 are gzip's forte
-    (1602 -> 8.6 KB on a mostly-valid 2x2 640x640 probe)."""
+    (1602 -> 8.6 KB on a mostly-valid 2x2 640x640 sample)."""
     s, out = _full_scene(tmp_path)
     s.close()
     import h5py
@@ -66,7 +59,7 @@ def test_mask_filters_gzip_no_shuffle(tmp_path):
 
 def test_depth_conf_filters_gzip_no_shuffle(tmp_path):
     """fp16 0-1, most values 1.0: shuffle measured 3% LARGER than plain gzip
-    (90.8 vs 93.6 KB on a 2x2 640x640 probe)."""
+    (90.8 vs 93.6 KB on a 2x2 640x640 sample)."""
     s, out = _full_scene(tmp_path)
     s.close()
     import h5py
@@ -90,50 +83,39 @@ def test_K_T_stay_raw(tmp_path):
             assert h[name].shuffle is False
 
 
-# ---- size regression on real probe data -------------------------------------
+# ---- size regression ---------------------------------------------------------
 
-@pytest.mark.skipif(not DEPTH_PROBE.exists(), reason="probe depth missing")
-def test_depth_size_beats_raw_and_png_budget(tmp_path):
-    """Real 640x640 depth: stored ~24% of raw (195 vs 800 KB) — gzip4+shuffle.
-    Also beats the PNG16 encoding of the same array (290.6 KB, 2026-11-12)."""
-    d = np.load(DEPTH_PROBE)
-    H_, W_ = d.shape
+def test_depth_size_beats_raw_and_gzip_without_shuffle(tmp_path):
+    """Smooth depth with 1 mm noise: well below raw, and the shuffle pays."""
+    y, x = np.mgrid[:480, :640]
+    d = (2000 + 2 * y + 300 * np.sin(x / 90) + np.random.default_rng(0).integers(-1, 2, x.shape)).astype(np.uint16)
     out = str(tmp_path / "depth_only.h5")
-    s = H5Cam.create(out, 1, 1, H_, W_)
-    s.set_depth_mm(d)
-    s.close()
-    size = Path(out).stat().st_size
-    raw = d.nbytes
-    assert size < 0.5 * raw, f"depth no longer compresses: {size} B vs {raw} B raw"
-    assert size < 300 * 1024, f"depth grew past the ~290 KB PNG16 budget: {size} B"
+    with H5Cam.create(out, 1, 1, *d.shape) as s:
+        s.set_depth_mm(d)
+    with h5py.File(out) as h:
+        stored = h["depth"].id.get_storage_size()
+        plain = h5py.File(tmp_path / "plain.h5", "w").create_dataset("d", data=d, chunks=d.shape, compression="gzip", compression_opts=4)
+        assert stored < 0.5 * d.nbytes and stored < plain.id.get_storage_size()
+        plain.file.close()
 
 
-@pytest.mark.skipif(not RGB_PROBE.exists(), reason="probe rgb missing")
 def test_rgb_stored_jpg95_smaller_than_png_and_lossy(tmp_path):
-    """The near-crop encodes to ~33 KB as jpg q95 vs 112 KB png (2026-11-12);
-    and the encoding is measurably lossy (q100 is NOT lossless either)."""
+    """The default encoding is lossy jpg, much smaller than png on a noisy picture."""
     import cv2
-    img = cv2.imdecode(np.frombuffer(RGB_PROBE.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
-    h_, w_ = img.shape[:2]
+    img = cv2.GaussianBlur(np.random.default_rng(0).integers(0, 256, (240, 320, 3)).astype(np.uint8), (0, 0), 2)
     out = str(tmp_path / "rgb_only.h5")
-    s = H5Cam.create(out, 1, 1, h_, w_)
-    s.set_rgb([img])
-    s.close()
-    stored = h5py.File(out, "r")["img"]["0_0"][:]   # raw stored bytes
-    png = cv2.imencode(".png", img)[1]
-    assert len(stored) < 0.5 * len(png), (
-        f"rgb no longer smaller than png: {len(stored)} vs {len(png)} B — "
-        "is the writer back to lossless encoding?")
-    dec = cv2.imdecode(np.frombuffer(stored, np.uint8), cv2.IMREAD_COLOR)
-    assert np.abs(dec.astype(int) - img.astype(int)).max() > 0, \
-        "rgb encoding is lossless now (expected jpg q95)"
+    with H5Cam.create(out, 1, 1, 240, 320) as s:
+        s.set_rgb([img])
+    with H5Cam.open(out) as s:
+        assert len(s.img_bytes(0, 0)) < 0.5 * len(cv2.imencode(".png", img)[1])
+        e = np.abs(s.rgb(0, 0).astype(int) - img)
+        assert 0 < e.max() < 20
 
 
-# ---- H5Geo (static geometry): the sweep in tests/probes/geo/README.md -------
-# run 2026-11-13 on the 5 sample plys.
+# ---- H5Geo (static geometry): see docs/compression.md ----------------------
 # Owner decision: every multi-byte attribute (P, N, ptnum) keeps gzip4 + shuffle
 # for consistency with /depth, although the sweep measured
-# gzip6+sh marginally faster for P/N — recorded in tests/probes/geo/README.md.
+# gzip6+sh marginally faster for P/N — recorded in docs/compression.md.
 # Cd: gzip4, NO shuffle (1-byte: the byte-permute has nothing to split).
 # Chunks: 262144 rows for the point attributes, 65536 for ptnum.
 
@@ -153,7 +135,7 @@ def _geo_scene(tmp_path, with_n=True, with_topology=True):
 def test_geo_P_N_ptnum_gzip_shuffle(tmp_path):
     """Multi-byte geometry attributes: gzip4 + shuffle on disk (owner decision:
     kept consistent with /depth and the library convention, although the sweep
-    measured gzip6+sh marginally faster for P/N — tests/probes/geo/README.md)."""
+    measured gzip6+sh marginally faster for P/N — docs/compression.md)."""
     g, out = _geo_scene(tmp_path)
     g.close()
     with h5py.File(out) as h:
@@ -170,7 +152,7 @@ def test_geo_P_N_ptnum_gzip_shuffle(tmp_path):
 def test_geo_Cd_gzip_no_shuffle(tmp_path):
     """uint8 point colours: plain gzip4, NO shuffle (1 byte/value: the
     byte-permute filter has nothing to split — the same reasoning as 'mask';
-    measured identical-or-worse size with shuffle, tests/probes/geo/README.md)."""
+    measured identical-or-worse size with shuffle, docs/compression.md)."""
     g, out = _geo_scene(tmp_path)
     g.close()
     with h5py.File(out) as h:

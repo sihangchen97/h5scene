@@ -1,7 +1,7 @@
 """File size + detail loss for one image saved as PNG / JPG q100 / q99 / q95 / q90.
 
 Verifies the h5scene rgb encoding choice: jpg q95 (h5scene/__init__.py).
-The measured winner on tests/probes/crop.jpg (2026-11-12):
+Measured on an 891 x 247 crop of a real photo (2026-11-12):
   fmt     size_KB   psnr      ssim    max   mean  frac>1  frac>5
   png     112.1     inf       1.0     0     0.0   0%      0%      (lossless, 3.4x bigger)
   q95     32.8      46.98     0.9951  40    0.23  8.9%    1.9%    <- chosen: knee of the curve
@@ -12,7 +12,7 @@ q95 -> q99 -> q100 gains are within measurement noise (mean error 0.229 -> 0.216
 while cost +45..70% in bytes; q90 shifts a quarter of the pixels.
 
 Usage:
-    pixi run python tests/smoke_image_formats.py [source_image]
+    pixi run python tests/smoke_image_formats.py SOURCE_IMAGE
 
 Prints mean/RMSE/psnr/ssim/percentile/max/fraction-over-threshold/per-channel
 metrics per format vs the source, pair-wise numbers, and writes a 6-panel
@@ -52,9 +52,9 @@ def metrics(a: np.ndarray, b: np.ndarray) -> dict:
 
 
 def main() -> None:
-    src = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(
-        "tests/probes/crop.jpg")
-    src = src.resolve()
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    src = Path(sys.argv[1]).resolve()
     arr = np.asarray(Image.open(src).convert("RGB"))
     h, w, _ = arr.shape
 

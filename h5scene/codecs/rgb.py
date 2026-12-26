@@ -12,7 +12,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-JPG_QUALITY = 95  # canonical rgb encoding: jpg q95 (see tests/smoke_image_formats.py)
+JPG_QUALITY = 95  # canonical rgb encoding: jpg q95 (see docs/compression.md)
 PNG_COMPRESSION = 3  # lossless; cv2 zlib level (speed/size only, never quality)
 RGB_FORMATS = ("jpg", "png")  # stored /img encodings: jpg q<=95 (lossy) | png (lossless)
 _PNG_SIG = b"\x89PNG\r\n\x1a\n"

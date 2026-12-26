@@ -10,7 +10,7 @@ Environment is managed by pixi (`pyproject.toml` `[tool.pixi.*]`); the package i
 pixi run test                                          # full suite (pytest tests/ -q; the smoke script is named smoke_*.py so pytest never collects it)
 pixi run -e test python -m pytest tests/test_tnhw.py -q  # one file
 pixi run -e test python -m pytest tests/test_tnhw.py::test_pack_reads_back -q   # one test
-pixi run smoke-img                                     # tests/smoke_image_formats.py: rgb format/quality comparison (pillow + scikit-image, imgtest env only)
+pixi run smoke-img IMAGE                               # tests/smoke_image_formats.py: rgb format/quality comparison (pillow + scikit-image, imgtest env only)
 ```
 
 No linter/formatter is configured. Without pixi: `pip install -e .[test]` (numpy, opencv-python, h5py).
@@ -34,7 +34,7 @@ Helper package (`h5scene/codecs/` — one code path per section):
 
 ### Format invariants worth knowing before editing
 
-- **img** (the `rgb`/`bgr` accessors): stored in `/img/{t}_{n}` as jpg bytes with quality ≤ 95 in **RGB channel order** (a red image has a high R channel in the stored jpg and reads back red). Incoming jpg with detected cv2/libjpeg q > 95 or other encodings (PNG, …) is re-encoded to q95; detection only knows the cv2 fingerprint qualities `{1,20,50,70,90,95,99,100}` (a q80 cv2 jpg is "unknown" → re-encoded). Choice justified in `tests/probes/README.md`.
+- **img** (the `rgb`/`bgr` accessors): stored in `/img/{t}_{n}` as jpg bytes with quality ≤ 95 in **RGB channel order** (a red image has a high R channel in the stored jpg and reads back red). Incoming jpg with detected cv2/libjpeg q > 95 or other encodings (PNG, …) is re-encoded to q95; detection only knows the cv2 fingerprint qualities `{1,20,50,70,90,95,99,100}` (a q80 cv2 jpg is "unknown" → re-encoded). Choice justified in `docs/compression.md`.
 - **depth**: uint16 millimetres; **both 0 and 65535 are invalid** sentinels. Writer maps >= 65.535 m to 0 (never saturates); reader re-clips `>= 65535 -> 0` — 65535 is never a valid depth, so the max representable value cannot round-trip as valid. gzip4 + shuffle. May be stored at smaller `(h, w)` only if `h*W == w*H`; reads resize with `INTER_NEAREST` so sentinels are never interpolated. `depth_conf` (f16) must share depth's `(h, w)`.
 - **mask** bool gzip4 no shuffle; **K / T** stored raw (gzip measured larger for short sequences). `tests/test_compression_policy.py` pins these filter choices.
 - **attrs vs /meta**: data-side properties (`TNHW`, `cam_hw`, `is_metric`) are file attrs, and every h5scene file also pins `attrs.file_type` (`"h5cam"` / `"h5geo"` / `"h5hair"` / `"h5hairtex"`) at create — the constructors reject a mismatched tag; dataset-side context goes in `/meta` (`dataset`, `scene`, `suffix`, `split`, `seqs`, per-frame `src_frame_idxs` / `src_frame_ids` (unique strings) / `timestamps` / `cam_ids`, `tags/*` str).
@@ -43,6 +43,6 @@ Helper package (`h5scene/codecs/` — one code path per section):
 
 ### Tests
 
-`tests/` uses pytest with `tmp_path` and synthetic data; `tests/probes/` holds real-scene crops used as inputs. `tests/test_issue_bugs.py` pins the reviewed-bug fixes (numbers = `ISSUE.md`).
+`tests/` uses pytest with `tmp_path` and synthetic data only. `tests/test_issue_bugs.py` pins the reviewed-bug fixes (numbers = `ISSUE.md`).
 
 Keep this repository self-contained: no names, paths, plans or requests of the projects that use it, in code, comments, docs or commit messages.
