@@ -7,6 +7,11 @@ the API maps >= 65.535 m to 0, so a stored 65535 means foreign/corrupt
 data); the valid-depth min/max; the K/pose convention checks; every img
 frame decodes at the declared (H, W); the src_frame_ids uniqueness. The exit
 code is 1 when any check fails. A directory is scanned for *.h5 (non-recursive).
+
+For a light batch scan (10K files) use h5scene.check instead — it peeks and
+samples a few frames only (verify is the full-read, single-file deep check;
+same check names). The cross-frame geometry (pose convention) is
+h5scene.geom.project_frames.
 """
 import argparse
 import json
@@ -18,20 +23,19 @@ import h5py
 import numpy as np
 
 from .codecs import K_row_errors, pose_row_errors
-from .codecs.rgb import decode_rgb
 from .h5cam import H5Cam
-from .h5camrig import H5CamRig
 from .h5geo import H5Geo
+from .h5hair import H5Hair
+from .h5hairtex import H5HairTex
 
 # the invalid-sentinel value (0 and 65535 are both "invalid")
 _U16_MAX = int(np.iinfo(np.uint16).max)
 
 
 def verify_file(path):
-    """One H5Cam file -> {"path", "ok", "checks" {name: {...}}}. A file that
-    is not an H5Cam (or does not exist) is a hard failure. NOT a light read:
-    it reads every depth frame (one at a time) and every img frame
-    (H5Cam.peek is the light one)."""
+    """One H5Cam file -> {"path", "ok", "checks" {name: {...}}}. A file that is not an H5Cam, is in
+    an old layout, or does not exist is a hard failure. NOT a light read: it reads every depth
+    frame (one at a time) and every img frame (H5Cam.peek is the light one)."""
     out = {"path": str(path), "ok": False, "checks": {}}
     if not osp.exists(path):
         out["checks"]["open"] = {"ok": False, "error": "file missing"}
@@ -41,16 +45,17 @@ def verify_file(path):
     except Exception as e:
         out["checks"]["open"] = {"ok": False, "error": f"{type(e).__name__}: {e}"}
         return out
-    out["checks"]["open"] = {"ok": True}
-    T, H, W = cam.shape
+    c = out["checks"]
+    c["open"] = {"ok": True}
     with cam:
+        empty = ~cam.frame_valid
         if cam.has("depth"):
-            # one frame at a time (a long sequence must not need T * h * w in RAM)
+            # one frame at a time (a long sequence must not need all of it in RAM)
             d = cam._h["depth"]
             n65535 = nv = 0
             vmin, vmax = None, None
-            for t in range(T):
-                f = d[t]
+            for t, n in cam.frames:
+                f = d[t, n]
                 v = (f != 0) & (f != _U16_MAX)
                 n65535 += int((f == _U16_MAX).sum())
                 if v.any():
@@ -58,50 +63,49 @@ def verify_file(path):
                     lo, hi = int(f[v].min()), int(f[v].max())
                     vmin = lo if vmin is None else min(vmin, lo)
                     vmax = hi if vmax is None else max(vmax, hi)
-            n = T * d.shape[1] * d.shape[2]
-            out["checks"]["depth"] = {
-                "ok": n65535 == 0, "n_65535": n65535,
-                "valid_min": vmin, "valid_max": vmax,
-                "valid_frac": round(nv / n, 6)}
-        if cam.has("K"):
-            errs = K_row_errors(cam._h["K"][:].astype(np.float64))
-            out["checks"]["K"] = {"ok": not errs, "errors": errs}
-        if cam.has("T"):
-            errs = pose_row_errors(cam._h["T"][:].astype(np.float64))
-            out["checks"]["pose"] = {"ok": not errs, "errors": errs}
+            loose = [(int(t), int(n)) for t, n in np.argwhere(empty) if d[t, n].any()]
+            c["depth"] = {"ok": n65535 == 0 and not loose, "n_65535": n65535,
+                          "valid_min": vmin, "valid_max": vmax,
+                          "valid_frac": round(nv / (len(cam) * d.shape[2] * d.shape[3]), 6),
+                          "depth_in_empty_slots": loose[:10]}
+        for key, name, errors in (("K", "K", K_row_errors), ("T", "pose", pose_row_errors)):
+            if cam.has(key):
+                errs = errors(cam.stack(key).astype(np.float64))
+                loose = int(np.isfinite(cam._h[key][:][empty]).any(axis=(1, 2)).sum()) if empty.any() else 0
+                c[name] = {"ok": not errs and not loose, "errors": errs, "empty_slots_not_nan": loose}
         if cam.has("img"):
             bad = []
-            for t in range(T):
+            for t, n in cam.frames.tolist():
                 try:
-                    img = decode_rgb(cam.img_bytes(t))
-                    if img.shape[:2] != (H, W):
-                        bad.append((t, f"decoded {img.shape[:2]} != declared ({H},{W})"))
+                    hw = cam.rgb(t, n).shape[:2]
+                    if hw != cam.cam_hw[n]:
+                        bad.append(((t, n), f"decoded {hw} != declared {cam.cam_hw[n]}"))
                 except Exception as e:
-                    bad.append((t, f"{type(e).__name__}: {e}"))
-            out["checks"]["img"] = {"ok": not bad, "bad_frames": bad,
-                                    "n": T, "hw": [H, W]}
-        ids = cam.src_frame_ids
+                    bad.append(((t, n), f"{type(e).__name__}: {e}"))
+            c["img"] = {"ok": not bad, "bad_frames": bad, "n": len(cam), "hw": [cam.H, cam.W]}
+        ids = cam.stack("src_frame_ids")
         if ids is not None:
             from collections import Counter
-            dup = sorted(x for x, n in Counter(ids).items() if n > 1)
-            out["checks"]["src_frame_ids"] = {
-                "ok": not dup and len(ids) == T, "n": len(ids), "duplicates": dup}
-    out["ok"] = all(c["ok"] for c in out["checks"].values())
+            dup = sorted(x for x, k in Counter(ids).items() if k > 1)
+            c["src_frame_ids"] = {"ok": not dup, "n": len(ids), "duplicates": dup}
+    out["ok"] = all(x["ok"] for x in c.values())
     return out
 
 
-def _verify_other(path, ft):
-    """An H5CamRig / H5Geo file: verified by open only (their checks live in
-    the constructors)."""
+# the classes whose checks live in their constructor (H5Hair: + the points per strand)
+OPEN_ONLY = {c.FILE_TYPE: c for c in (H5Geo, H5Hair, H5HairTex)}
+
+
+def verify_open(path, ft):
+    """A file of an OPEN_ONLY type: it opens, and strands add up to the points."""
+    res = {"path": str(path), "ok": True, "file_type": ft, "checks": {"open": {"ok": True}}}
     try:
-        obj = H5CamRig.open(path) if ft == "h5camrig" else H5Geo.open(path)
-        obj.close()
-        return {"path": path, "ok": True, "file_type": ft,
-                "checks": {"open": {"ok": True}}}
+        with OPEN_ONLY[ft].open(path) as f:
+            if ft == H5Hair.FILE_TYPE:
+                f.counts
     except Exception as e:
-        return {"path": path, "ok": False, "file_type": ft,
-                "checks": {"open": {"ok": False,
-                                    "error": f"{type(e).__name__}: {e}"}}}
+        res["ok"], res["checks"]["open"] = False, {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    return res
 
 
 def verify_dir(d):
@@ -123,10 +127,10 @@ def verify_any(path):
     except Exception as e:
         return {"path": str(path), "ok": False, "checks": {"open": {
             "ok": False, "error": f"{type(e).__name__}: {e}"}}}
-    if ft == "h5cam":
+    if ft in ("h5cam", "h5camrig"):                      # an old layout fails at open, with the command to convert it
         return verify_file(path)
-    if ft in ("h5camrig", "h5geo"):
-        return _verify_other(path, ft)
+    if ft in OPEN_ONLY:
+        return verify_open(path, ft)
     return {"path": str(path), "ok": False, "checks": {"open": {
         "ok": False, "error": f"not an h5scene file (attrs.file_type = {ft!r})"}}}
 

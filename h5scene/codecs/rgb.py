@@ -1,5 +1,5 @@
-"""rgb section: jpg encoding + cv2/libjpeg quality detection (DQT
-fingerprint) + rgb input normalization, ONE entry per input kind
+"""rgb section: jpg q<=95 (default) or lossless png encoding + cv2/libjpeg
+quality detection (DQT fingerprint) + rgb input normalization, ONE entry per input kind
 (normalize_img_array / normalize_img_bytes / normalize_img_paths). THE ONE
 place cv2's colour order lives: public API in and out is RGB; cv2's BGR is
 converted at the boundary (encode: RGB -> BGR; decode: BGR -> RGB), so the
@@ -13,6 +13,37 @@ import cv2
 import numpy as np
 
 JPG_QUALITY = 95  # canonical rgb encoding: jpg q95 (see tests/smoke_image_formats.py)
+PNG_COMPRESSION = 3  # lossless; cv2 zlib level (speed/size only, never quality)
+RGB_FORMATS = ("jpg", "png")  # stored /img encodings: jpg q<=95 (lossy) | png (lossless)
+_PNG_SIG = b"\x89PNG\r\n\x1a\n"
+
+
+def _check_fmt(fmt):
+    if fmt not in RGB_FORMATS:
+        raise ValueError(f"rgb fmt must be one of {RGB_FORMATS}, got {fmt!r}")
+
+
+def is_png(data):
+    return bytes(data[:8]) == _PNG_SIG
+
+
+def png_hw(data):
+    """(H, W) of a PNG from its IHDR chunk alone (no decode), else None."""
+    b = bytes(data[:33])
+    if len(b) < 24 or b[:8] != _PNG_SIG or b[12:16] != b"IHDR":
+        return None
+    return int.from_bytes(b[20:24], "big"), int.from_bytes(b[16:20], "big")
+
+
+def _png_is_rgb8(data):
+    """IHDR bit depth 8 + colour type 2 (truecolour RGB, no alpha)."""
+    b = bytes(data[:33])
+    return len(b) >= 26 and b[24] == 8 and b[25] == 2
+
+
+def img_hw(data):
+    """(H, W) of a stored frame (jpg SOF or png IHDR, no decode), else None."""
+    return png_hw(data) if is_png(data) else jpeg_hw(data)
 
 
 # ---- the DQT fingerprint (cv2/libjpeg quality detection) ----
@@ -66,10 +97,15 @@ def jpeg_quality(data):
 
 
 # ---- encode / decode (the colour-order boundary) ----
-def encode_rgb(img, quality=JPG_QUALITY):
-    """One RGB (H, W, 3) uint8 -> jpg bytes (cv2 encodes BGR internally)."""
-    ok, buf = cv2.imencode(".jpg", cv2.cvtColor(img, cv2.COLOR_RGB2BGR),
-                           [int(cv2.IMWRITE_JPEG_QUALITY), quality])
+def encode_rgb(img, quality=JPG_QUALITY, fmt="jpg"):
+    """One RGB (H, W, 3) uint8 -> jpg (q=quality) or lossless png bytes
+    (cv2 encodes BGR internally)."""
+    _check_fmt(fmt)
+    bgr = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
+    if fmt == "png":
+        ok, buf = cv2.imencode(".png", bgr, [int(cv2.IMWRITE_PNG_COMPRESSION), PNG_COMPRESSION])
+    else:
+        ok, buf = cv2.imencode(".jpg", bgr, [int(cv2.IMWRITE_JPEG_QUALITY), quality])
     if not ok or buf is None:
         raise ValueError(f"cv2.imencode failed for an image of shape {img.shape}")
     return buf.tobytes()
@@ -110,19 +146,58 @@ def jpeg_hw(data):
     return None
 
 
+def jpeg_rotated(data):
+    """Whether a JPEG's EXIF orientation is not upright: decoding then turns the image, so its
+    pixels do not lie as its SOF size says."""
+    b = bytes(data)
+    i = 2
+    while i + 4 <= len(b) and b[i] == 0xFF and b[i + 1] != 0xDA:
+        n = int.from_bytes(b[i + 2:i + 4], "big")
+        if b[i + 1] == 0xE1 and b[i + 4:i + 10] == b"Exif\0\0":
+            x = b[i + 10:i + 2 + n]
+            e = {b"II": "little", b"MM": "big"}.get(x[:2])
+            if e is None or len(x) < 8:
+                return False
+            o = int.from_bytes(x[4:8], e)
+            for k in range(int.from_bytes(x[o:o + 2], e)):
+                t = x[o + 2 + 12 * k:o + 14 + 12 * k]
+                if int.from_bytes(t[:2], e) == 0x0112:
+                    return int.from_bytes(t[8:10], e) in range(2, 9)
+            return False
+        i += 2 + max(n, 2)
+    return False
+
+
 # ---- input normalization: ONE entry per input kind (array / image bytes /
 # file paths); each takes ONLY its kind and raises a clear error otherwise ----
-def _normalize_frames(flat):
-    """(H, W, frames) from a non-empty tuple of image bytes, all jpg q<=95:
-    a frame whose detected cv2/libjpeg quality <= 95 is kept VERBATIM (the
-    SOF header gives its size); quality > 95, another encoding, or an unknown
-    encoder is re-encoded to jpg q95 (the only full decode). All frames must
-    share the first frame's size."""
+def _normalize_frames(flat, fmt="jpg"):
+    """(H, W, frames) from a non-empty tuple of image bytes.
+
+    fmt="png" only: a png input is kept lossless — an 8-bit RGB png VERBATIM
+    (IHDR gives its size), any other png (alpha / gray / 16-bit) re-encoded
+    to an RGB png. With the default fmt="jpg" a png is re-encoded to jpg q95
+    like any other non-jpg input. In both modes a jpg whose detected cv2/libjpeg
+    quality <= 95 is kept VERBATIM (the SOF header gives its size); quality
+    > 95, another encoding, an unknown encoder, or a photo whose EXIF tag turns
+    it (stored upright) is re-encoded to jpg q95.
+    All frames must share the first frame's size."""
     H, W, out = None, None, []
     for i, b in enumerate(flat):
         b = bytes(b)
+        if fmt == "png" and is_png(b):
+            if _png_is_rgb8(b):
+                hw = png_hw(b)
+            else:
+                img = decode_rgb(b)
+                hw = img.shape[:2]
+                b = encode_rgb(img, fmt="png")
+            if H is not None and hw != (H, W):
+                raise ValueError(f"rgb frame {i} size {hw} != frame 0 size {(H, W)}")
+            H, W = hw
+            out.append(b)
+            continue
         q = jpeg_quality(b)
-        if q is not None and q <= JPG_QUALITY:
+        if q is not None and q <= JPG_QUALITY and not jpeg_rotated(b):
             hw = jpeg_hw(b)                        # SOF header only, no decode
             if hw is None:                         # a jpeg without a SOF: full decode
                 hw = decode_rgb(b).shape[:2]
@@ -153,10 +228,11 @@ def _frames_from_bytes(frames):
     return tuple(bytes(b) for b in a)
 
 
-def normalize_img_array(rgb):
+def normalize_img_array(rgb, fmt="jpg"):
     """a uint8 RGB ARRAY (T,H,W,3) / an (H,W,3) frame (T=1)
-    -> (H, W, frames (T,) jpg q95). ARRAYS ONLY (image bytes / file paths:
-    the normalize_img_bytes / normalize_img_paths entries)."""
+    -> (H, W, frames (T,) jpg q95 | lossless png per fmt). ARRAYS ONLY (image
+    bytes / file paths: the normalize_img_bytes / normalize_img_paths entries)."""
+    _check_fmt(fmt)
     a = np.asarray(rgb)
     if a.dtype != np.uint8:
         raise TypeError(f"rgb must be a uint8 RGB array, got {a.dtype.name}")
@@ -164,18 +240,19 @@ def normalize_img_array(rgb):
         a = a[None]
     if a.ndim != 4 or a.shape[3] != 3:
         raise ValueError(f"rgb array must be (T,H,W,3) or (H,W,3), got {a.shape}")
-    return a.shape[1], a.shape[2], tuple(encode_rgb(f) for f in a)
+    return a.shape[1], a.shape[2], tuple(encode_rgb(f, fmt=fmt) for f in a)
 
 
-def normalize_img_bytes(frames):
+def normalize_img_bytes(frames, fmt="jpg"):
     """a flat (T,) sequence of image BYTES -> (H, W, frames (T,), all
     jpg q<=95): the per-frame policy above (q<=95 verbatim, else re-encoded
     q95). BYTES ONLY (arrays / file paths: the other entries). An empty
-    sequence is a clear error."""
-    return _normalize_frames(_frames_from_bytes(frames))
+    sequence is a clear error. fmt="png": png inputs kept lossless (above)."""
+    _check_fmt(fmt)
+    return _normalize_frames(_frames_from_bytes(frames), fmt)
 
 
-def normalize_img_paths(paths):
+def normalize_img_paths(paths, fmt="jpg"):
     """FILE PATHS (a str/Path, or a flat (T,) sequence) read from disk
     -> (H, W, frames (T,), all jpg q<=95, the same per-frame policy as
     normalize_img_bytes). PATHS ONLY (arrays / bytes: the other entries). An
@@ -192,4 +269,5 @@ def normalize_img_paths(paths):
     flat = tuple(Path(str(x)).read_bytes() for x in a)
     if not flat:
         raise ValueError("rgb paths is an empty frame sequence (no frames to store)")
-    return _normalize_frames(flat)
+    _check_fmt(fmt)
+    return _normalize_frames(flat, fmt)

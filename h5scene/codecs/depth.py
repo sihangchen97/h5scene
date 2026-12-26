@@ -49,10 +49,11 @@ def to_conf(conf):
     if a.dtype.kind != "f":
         raise TypeError(f"set_depth_conf_01 wants float 0-1, got {a.dtype.name} "
                         f"— integers are not accepted")
-    if a.size and (a.min() < 0.0 or a.max() > 1.0):
+    ok = np.isfinite(a)                            # a NaN must not hide a value out of range
+    if ok.any() and (a[ok].min() < 0.0 or a[ok].max() > 1.0):
         raise ValueError(f"depth_conf must be 0-1, got "
-                         f"[{a.min():.6g}, {a.max():.6g}]")
-    a = np.where(np.isfinite(a), a, 0.0)
+                         f"[{a[ok].min():.6g}, {a[ok].max():.6g}]")
+    a = np.where(ok, a, 0.0)
     return a.astype(np.float16)
 
 

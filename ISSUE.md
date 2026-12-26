@@ -55,6 +55,21 @@ All fixed. Each fix has a regression test in `tests/test_issue_bugs.py`; the per
 - **H5Geo (#96, #99):** `/` in attr names rejected; uint triangle indices accepted.
 - **Docs (#102–#104):** unused imports removed; stale registry and `peek` wording fixed.
 
+## Closed: review of the (T, N, H, W) layout and the hair classes #114–#126 (2026-12-26)
+
+All reproduced first, then fixed; regression tests in `tests/test_issue_bugs.py`.
+
+- **K (#114):** `check_K` tested K[1,0] and called it the skew; the real skew K[0,1] passed. Both must be 0 now.
+- **depth_conf (#115):** a NaN in the array hid values outside 0-1.
+- **rgb (#116):** a jpg with an EXIF rotation tag was kept verbatim, so its stored size was not its decoded size. It is stored upright now.
+- **geom (#117):** `photo` / `photo_id` wrapped around on uint8 images.
+- **pack (#118):** `src_frame_ids` were dropped without a word; kept when complete and unique, else a warning.
+- **H5Hair (#119, #120):** `count` could be overwritten with values that do not add up; an attribute name with `/` made the file unreadable.
+- **H5HairTex (#121, #122):** maps with different numbers of frames in one file; an unclear error for a NaN uv in `p2g`.
+- **verify / check (#123, #124):** valid hair files failed `verify`, valid H5Geo files failed `check`.
+- **set_meta (#125):** `clip_ids` and `timestamps` set in one call were checked against the old values.
+- **check (#126):** cx was compared with the widest recording, not with its own.
+
 ## Open
 
-None.
+- 🔲 #127: `geom.project_frames` puts pixel centres at (u + 0.5, v + 0.5), the schema at (u, v). Both frames are treated the same way, so the effect is about half a pixel.

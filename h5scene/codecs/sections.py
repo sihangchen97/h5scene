@@ -2,7 +2,6 @@
 single source of truth for dtype / compression / shuffle / fillvalue /
 frame-2D-ness, and it drives:
   - H5Cam's set_<name> writers (dtype + filter policy)
-  - H5CamRig's VDS build (dtype + fillvalue + frame2d)
   - has() (presence)
   - test_compression_policy (the pinned filter choices)
 The img section is NOT in this table — it is variable-length image BYTES
@@ -35,16 +34,16 @@ SECTIONS = {
 # the (3,3)/(4,4) fixed frame shape for the non-frame2d sections
 FRAME_SHAPE = {"K": (3, 3), "T": (4, 4)}
 
-# ---- H5Geo (static world-frame geometry) ------------------------------------
+# ---- H5Geo (world-frame geometry) ------------------------------------
 # (level, dtype, cols, compression, compression_opts, shuffle, chunk_rows)
 #   level: the owning Houdini group — points (M rows) / vertices (V, corners)
 #          / prims (F); a standard name fixes its dtype, cols and meaning.
 #   cols: 1 = stored 1-D, (N,) — otherwise (N, cols).
 #   chunk_rows: rows per chunk (the sweep pinned 262144 for the (M,3) point
 #          attributes, 65536 for ptnum; unswept rows default to 65536).
-# Filter + chunk policy (the sweep in tests/probes/geo/README.md, run on the
+# Filter + chunk policy (the sweep in tests/probes/geo/README.md, run on
 # 5 sample plys): every multi-byte
-# type (P, N, ptnum, …) gzip4 + SHUFFLE — the C1 pick, deliberately kept
+# type (P, N, ptnum, …) gzip4 + SHUFFLE — deliberately kept
 # consistent with /depth and the library convention although the sweep
 # measured gzip6+shuffle marginally faster for P/N (owner decision, recorded
 # in tests/probes/geo/README.md); 1-byte types (Cd, …) plain gzip4 (shuffle
@@ -75,7 +74,7 @@ GEO_ATTRS = {
     "prims/id":          GeoSpec("prims",    np.int32,   1, "gzip", 4, True, 65_536),
 }
 
-# allowed dtypes for a CUSTOM attribute (D10): multi-byte -> gzip4+shuffle,
+# allowed dtypes for a CUSTOM attribute: multi-byte -> gzip4+shuffle,
 # 1-byte (u8/bool) -> plain gzip4
 CUSTOM_DTYPES = (np.float32, np.float16, np.int32, np.uint8, bool)
 
@@ -100,7 +99,7 @@ def filter_args(name, table=SECTIONS):
 def has(h, name, table=SECTIONS):
     """Whether one table row (or the img section) is present in h;
     other names (meta keys, groups) are False — use `meta(name) is not None`
-    for meta keys. /img may be absent (an image-less camera or rig).
+    for meta keys. /img may be absent (an image-less file).
     table: SECTIONS (the camera sections) or GEO_ATTRS (keyed 'points/P' —
     h5py path lookups work on the nested groups)."""
     if name == "img":

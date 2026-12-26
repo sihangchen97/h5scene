@@ -1,4 +1,4 @@
-"""H5Geo: static world-frame geometry — a point cloud or a mesh, no time axis.
+"""H5Geo: world-frame geometry — a point cloud or a mesh, optionally with moving points (fixed topology).
 
 Houdini element levels (a VERTEX is a face corner, never a position):
 
@@ -14,28 +14,55 @@ Houdini element levels (a VERTEX is a face corner, never a position):
                         N/Cd/class/material/id …
       /meta/…           H5Cam keys minus seq / src_frame_idxs / src_frame_ids /
                         timestamps (a static scene has no per-frame ids)
-      /detail/…         name tables + textures (Phase 2 / deferred)
+      /motion/P         (T,M,3) f32, one chunk per frame; attrs.fps          [optional]
+      /detail/textures/<name>  uint8 PNG BYTES (lossless 8-bit RGB) over /vertices/uv;
+                        row 0 = the top of the image = v 1               [optional]
+      /detail/…         name tables (Phase 2)
 
 V and F are derived (never stored): V = len(ptnum), F = V // prim_size for
 fixed-size prims or len(vertexcount) for mixed polygons. No ptnum = a point
 cloud (V = F = 0). The one length rule: /points/* axis 0 = M, /vertices/*
 = V, /prims/* = F — checked at open (shapes/dtypes only, O(1)) and at write
 time; VALUE-range checks (ptnum range, vertexcount >= 3 / sum = V, ids >= -1)
-run at write and read time (D5), not at open.
+run at write and read time, not at open.
 
 Phase 1 (this file): P / Cd / N on points + triangle topology. Phase 2 reaches
 the other levels and the /detail tables through the same generic accessors.
 """
+import hashlib
+
 import h5py
 import numpy as np
 
-from .codecs import CUSTOM_DTYPES, GEO_ATTRS, geo_chunks, is_metric as _is_metric
+from .codecs import CUSTOM_DTYPES, GEO_ATTRS, geo_chunks
+from .codecs.rgb import decode_rgb, encode_rgb
 from .h5base import H5Base, MetaSpec
 from .h5cam import H5Cam
 
 _I32_MIN = np.iinfo(np.int32).min
 _I32_MAX = np.iinfo(np.int32).max
 _ID_NAMES = ("class", "id", "material")
+
+
+def _digest(*arrays):
+    h = hashlib.sha1()
+    for a in arrays:
+        h.update(np.ascontiguousarray(a).tobytes())
+    return h.hexdigest()[:16]
+
+
+def write_motion(f, P, fps, M):
+    """/motion/P (T,M,3) f32 + attrs.fps, shared by H5Geo and H5Hair."""
+    P = np.asarray(P)
+    if P.ndim < 3 or P.dtype.kind != "f" or P.shape[-1] != 3 or P.shape[0] < 1 or P[0].size != 3 * M:
+        raise ValueError(f"motion needs float (T, {M}, 3), got {P.dtype} {P.shape}")
+    if not np.isfinite(P).all():
+        raise ValueError("motion has NaN/inf")
+    if not fps > 0:
+        raise ValueError(f"fps must be > 0, got {fps}")
+    f.set_attr("fps", float(fps))
+    f.write_section("motion/P", P.reshape(len(P), M, 3).astype(np.float32), chunks=(1, M, 3), compression="gzip",
+                    compression_opts=4, shuffle=True)
 
 
 class H5Geo(H5Base):
@@ -46,13 +73,20 @@ class H5Geo(H5Base):
     is_metric / /points/P and, when ptnum is present, prim_size with a
     consistent V and F. A point cloud has no ptnum (V = F = 0)."""
 
+    # the attrs.file_type value (base _check_file_type / peek compare it)
+    FILE_TYPE = "h5geo"
+
+    # prim_size is absent until set_topology (a point cloud has no topology)
+    REQUIRED_ATTRS = ("n_points", "is_metric")
+
     ATTR_KEYS = {"file_type": str,      # always "h5geo" (pinned at create)
                   "n_points": int,      # M, pinned at create
-                  "is_metric": bool,    # default False (D3)
-                  "prim_size": int}     # 3 / 4 = fixed, 0 = mixed (iff topology)
+                  "is_metric": bool,    # default False
+                  "prim_size": int,     # 3 / 4 = fixed, 0 = mixed (iff topology)
+                  "fps": float}         # iff /motion
     META_KEYS = {k: v for k, v in H5Cam.META_KEYS.items()
                   if k not in ("seq", "src_frame_idxs", "src_frame_ids",
-                               "timestamps")}
+                               "timestamps", "cam_ids")} | {"license": MetaSpec(str)}
 
     LEVELS = ("points", "vertices", "prims")
 
@@ -61,15 +95,9 @@ class H5Geo(H5Base):
         through H5Geo.create — not this."""
         super().__init__(path, mode=mode)
         try:
-            ft = self._h.attrs.get("file_type")
-            if ft is None or str(ft) != "h5geo":
-                raise ValueError(f"{self.path}: not an H5Geo file "
-                                 f"(attrs.file_type = {ft!r})")
-            m = self.attr("n_points")
-            if m is None or "is_metric" not in self._h.attrs:
-                raise ValueError(f"{self.path}: not an H5Geo file "
-                                 "(no attrs.n_points / is_metric)")
-            self.M = int(m)
+            self._check_file_type()
+            self._check_axis_attrs()
+            self.M = int(self.attr("n_points"))
             self._check_geometry()
         except Exception:                       # corrupt file, bad counts, …
             self.close()
@@ -90,11 +118,10 @@ class H5Geo(H5Base):
             raise ValueError("create needs M >= 1")
         if not np.all(np.isfinite(P)):
             raise ValueError("P has NaN/inf")
-        geo = object.__new__(cls)               # bypass the open-only __init__
-        H5Base.__init__(geo, path, create=True)
+        geo = cls._new_create(path)            # create-mode handle (base)
         geo._V, geo._F = 0, 0                   # no topology yet
         try:
-            geo.set_attr("file_type", "h5geo")
+            geo.set_attr("file_type", cls.FILE_TYPE)
             geo.M = P.shape[0]
             geo.set_attr("n_points", geo.M)
             geo.set_attr("is_metric", bool(is_metric))
@@ -105,11 +132,6 @@ class H5Geo(H5Base):
             geo._abort_create()
             raise
         return geo
-
-    @classmethod
-    def open(cls, path, mode="r"):
-        """Open an existing file ("r" or "r+")."""
-        return cls(path, mode=mode)
 
     # ---- open-time checks (O(1) in data size: shapes / dtypes only) --------
     def _check_geometry(self):
@@ -138,6 +160,8 @@ class H5Geo(H5Base):
             self._V, self._F = V, (V // ps if ps in (3, 4) else h["prims/vertexcount"].shape[0])
         else:
             self._V, self._F = 0, 0
+        if "motion/P" in h and h["motion/P"].shape[1:] != (self.M, 3):
+            raise ValueError(f"/motion/P is {h['motion/P'].shape}, expected (T, {self.M}, 3)")
         for lvl in self.LEVELS:
             grp = h.get(lvl)
             if grp is None:
@@ -202,10 +226,6 @@ class H5Geo(H5Base):
     def __len__(self):
         return self.M
 
-    @property
-    def is_metric(self):
-        return _is_metric(self._h)
-
     def has(self, name):
         """Presence of a GEO_ATTRS key ('points/P'), a bare point-level name
         ('P'), a bare vertex/prim name ('ptnum'), or /meta/<name>."""
@@ -230,26 +250,6 @@ class H5Geo(H5Base):
 
     # ---- /meta (H5Cam keys minus seq / src_frame_idxs / src_frame_ids /
     #      timestamps — a static scene has no per-frame ids) ------------------
-    @property
-    def dataset(self):
-        return self.meta("dataset")
-
-    @property
-    def scene(self):
-        return self.meta("scene")
-
-    @property
-    def suffix(self):
-        return self.meta("suffix")
-
-    @property
-    def split(self):
-        return self.meta("split")
-
-    @property
-    def tags(self):
-        return self.meta("tags")
-
     # ---- topology (written as one unit; value-checked at write AND read) ----
     def set_triangles(self, tri):
         """(F,3) int/uint triangle indices, 0 <= i < M -> attrs.prim_size = 3
@@ -294,7 +294,7 @@ class H5Geo(H5Base):
     def triangles(self):
         """(F,3) i32 triangle indices (ptnum un-flattened). prim_size 3, or
         0 with EVERY vertexcount == 3; anything else raises. The ptnum range
-        is checked on read (D5)."""
+        is checked on read."""
         if not self.has_topology:
             raise KeyError("no topology (point cloud)")
         ps = self.prim_size
@@ -377,7 +377,7 @@ class H5Geo(H5Base):
         return self._get("points", "Cd")
 
     def set_Cd(self, Cd):
-        """(M,3) uint8 ONLY (floats rejected — D4)."""
+        """(M,3) uint8 ONLY (floats rejected)."""
         return self._set("points", "Cd", Cd)
 
     def N(self):
@@ -387,6 +387,54 @@ class H5Geo(H5Base):
     def set_N(self, N):
         """(M,3) float32/64 point normals."""
         return self._set("points", "N", N)
+
+    # ---- motion (the points move, the topology stays) -----------------------
+    @property
+    def n_frames(self):
+        """T of /motion, 0 for a static file."""
+        return self._h["motion/P"].shape[0] if "motion/P" in self._h else 0
+
+    def set_motion(self, P, fps):
+        """(T,M,3) float: every point at every frame. /points/P stays the rest pose."""
+        write_motion(self, P, fps, self.M)
+
+    def frame(self, t):
+        """(M,3) f32 the points at motion frame t."""
+        return self._h["motion/P"][range(self.n_frames)[t]]
+
+    # ---- colour textures over /vertices/uv ----------------------------------
+    @property
+    def textures(self):
+        return sorted(self._h["detail/textures"]) if "detail/textures" in self._h else []
+
+    def set_texture(self, name, rgb):
+        """(H,W,3) uint8 RGB, stored as a lossless PNG. Colour only: numbers (offsets, density, …) go to H5HairTex."""
+        rgb = np.asarray(rgb)
+        if rgb.dtype != np.uint8 or rgb.ndim != 3 or rgb.shape[2] != 3:
+            raise ValueError(f"a texture is (H,W,3) uint8 RGB, got {rgb.dtype} {rgb.shape}")
+        if "/" in name or not name:
+            raise ValueError(f"bad texture name {name!r}")
+        self.write_section(f"detail/textures/{name}", np.frombuffer(bytes(encode_rgb(rgb, fmt="png")), np.uint8))
+
+    def texture(self, name):
+        """(H,W,3) uint8 RGB."""
+        if name not in self.textures:
+            raise KeyError(f"no texture {name!r}; there are {self.textures}")
+        return decode_rgb(self._h[f"detail/textures/{name}"][()])
+
+    # ---- ids: what a hair file / grid checks before it uses this mesh -------
+    def topology_id(self):
+        """16 hex digits of (M, prim_size, ptnum): which triangle is which. Moving the points does not change it."""
+        if not self.has_topology:
+            raise ValueError(f"{self.path}: a point cloud has no topology")
+        return _digest(np.int64([self.M, self.prim_size]), self._ptnum())
+
+    def uv_id(self):
+        """16 hex digits of topology + /vertices/uv: which texel is where."""
+        uv = self.vertex_attr("uv")
+        if uv is None:
+            raise ValueError(f"{self.path}: no /vertices/uv")
+        return _digest(np.int64([self.M, self.prim_size]), self._ptnum(), np.asarray(uv, np.float32))
 
     # ---- derived helpers (never stored) -------------------------------------
     def bbox(self):
@@ -403,7 +451,7 @@ class H5Geo(H5Base):
         return {"points": self.M, "vertices": self._V, "prims": self._F}[lvl]
 
     def _filters(self, key, out=None):
-        """Standard keys: the table row; custom (D10, `out` given): the filter
+        """Standard keys: the table row; custom (`out` given): the filter
         rule by dtype (multi-byte gzip4+shuffle, 1-byte plain gzip4)."""
         spec = GEO_ATTRS.get(key)
         if spec is not None:
@@ -430,7 +478,7 @@ class H5Geo(H5Base):
             else:
                 raise TypeError(f"{key} wants {np.dtype(want).name}, "
                                 f"got {a.dtype.name}")
-        else:                                              # custom (D10)
+        else:                                              # custom
             if a.dtype not in CUSTOM_DTYPES and a.dtype != np.bool_:
                 raise TypeError(f"custom {key} dtype {a.dtype.name} not in "
                                 f"{tuple(np.dtype(t).name for t in CUSTOM_DTYPES)}")
@@ -480,7 +528,7 @@ class H5Geo(H5Base):
         a = self._h[key][:]
         if (lvl, name) == ("vertices", "ptnum"):
             if a.size and (a.min() < 0 or a.max() >= self.M):
-                raise ValueError(f"ptnum out of range 0..{self.M - 1} (read check, D5)")
+                raise ValueError(f"ptnum out of range 0..{self.M - 1} (read check)")
         return a
 
     def _del(self, lvl, name):

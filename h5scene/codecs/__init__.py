@@ -1,6 +1,6 @@
 """codecs: the per-section encode/decode policies (one code path each).
 
-- rgb.py     — jpg q<=95 encoding + cv2 colour-order boundary (public API is
+- rgb.py     — jpg q<=95 (default) / lossless png encoding + cv2 colour-order boundary (public API is
                RGB; cv2's BGR is converted at encode/decode) + DQT quality
                detection + rgb input normalization, ONE entry per input kind
                (normalize_img_array / _bytes / _paths).
@@ -13,10 +13,10 @@
                pose_row_errors list them all).
 - sections.py— the declarative SECTIONS table (dtype / compression / shuffle /
                fillvalue / frame2d) + has() + is_metric; it drives
-               the H5Cam writers, the rig's VDS build, and the tests.
+               the H5Cam writers and the tests.
 """
-from .rgb import (JPG_QUALITY, decode_rgb, encode_rgb, jpeg_dqt_tables,
-                  jpeg_hw, jpeg_quality, normalize_img_array, normalize_img_bytes,
+from .rgb import (JPG_QUALITY, PNG_COMPRESSION, RGB_FORMATS, decode_rgb, encode_rgb,
+                  img_hw, is_png, jpeg_dqt_tables, jpeg_hw, jpeg_quality, png_hw, normalize_img_array, normalize_img_bytes,
                   normalize_img_paths)
 from .depth import (MM_MAX, conf_frame, depth_hw_ok, depth_mask, meters_frame,
                     mm_frame, to_conf, to_mask, to_mm, to_meters_mm)
@@ -27,7 +27,8 @@ from .sections import (CUSTOM_DTYPES, FRAME_SHAPE, GEO_ATTRS, GeoSpec,
 
 __all__ = [
     "JPG_QUALITY", "decode_rgb", "encode_rgb", "jpeg_dqt_tables", "jpeg_quality",
-    "jpeg_hw", "normalize_img_array", "normalize_img_bytes", "normalize_img_paths",
+    "jpeg_hw", "PNG_COMPRESSION", "RGB_FORMATS", "img_hw", "is_png", "png_hw",
+    "normalize_img_array", "normalize_img_bytes", "normalize_img_paths",
     "MM_MAX", "conf_frame", "depth_hw_ok", "depth_mask", "meters_frame", "mm_frame",
     "to_conf", "to_mask", "to_mm", "to_meters_mm",
     "broadcast_matrix", "check_K", "check_pose", "K_row_errors", "pose_row_errors",

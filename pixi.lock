@@ -482,7 +482,7 @@ packages:
 - pypi: ./
   name: h5scene
   requires_dist:
-  - numpy>=1.24,<3
+  - numpy>=1.23,<3
   - opencv-python>=4.8,<5
   - h5py>=3.8,<4
   - pytest ; extra == 'test'

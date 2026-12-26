@@ -31,8 +31,8 @@ def K_row_errors(m):
         if abs(m[i, 2, 2] - 1.0) > 1e-6:
             errs.append(f"K frame {i}: K[2,2] must be 1 (pinhole), "
                         f"got {m[i, 2, 2]}")
-        for r, c, name in ((1, 0, "K[1,0] (skew)"), (2, 1, "K[2,1]"),
-                           (2, 0, "K[2,0]")):
+        for r, c, name in ((0, 1, "K[0,1] (skew)"), (1, 0, "K[1,0]"),
+                           (2, 1, "K[2,1]"), (2, 0, "K[2,0]")):
             if abs(m[i, r, c]) > 1e-6:
                 errs.append(f"K frame {i}: {name} must be 0, got {m[i, r, c]}")
     return errs
@@ -40,8 +40,8 @@ def K_row_errors(m):
 
 def check_K(K):
     """(T, 3, 3) (or (3, 3)) OpenCV PINHOLE intrinsics: FINITE (no NaN/inf),
-    fx, fy > 0, K[2,2] == 1 (within 1e-6), zero skew (K[1,0]) and zero
-    K[2,1] / K[2,0]. Returns K unchanged (the input, not a float64 copy —
+    fx, fy > 0, K[2,2] == 1 (within 1e-6), zero skew (K[0,1]) and zero
+    K[1,0] / K[2,1] / K[2,0]. Returns K unchanged (the input, not a float64 copy —
     the storage dtype is the SECTIONS spec's); the first convention error
     raises (K_row_errors lists them all)."""
     a = np.asarray(K, dtype=np.float64)

@@ -36,8 +36,8 @@ def test_write_section(tmp_path):
 
 def test_subclass_registries_are_checked(tmp_path):
     p = str(tmp_path / "cam.h5")
-    with H5Cam.create(p, 2, 4, 4) as cam:
-        cam.set_attr("THW", np.array([2, 4, 4], np.int64))
+    with H5Cam.create(p, 2, 1, 4, 4) as cam:
+        cam.set_attr("TNHW", np.array([2, 1, 4, 4], np.int64))
         cam.set_attr("is_metric", True)
         H5Base.set_meta(cam, "scene", "s")            # the base single-key accessor
         H5Base.set_meta(cam, "tags", {"data_type": "syn"})
@@ -45,7 +45,7 @@ def test_subclass_registries_are_checked(tmp_path):
         assert bool(cam.attr("is_metric")) is True
         assert cam.meta("scene") == "s"
         assert cam.meta("tags") == {"data_type": "syn"}
-        assert list(cam.meta("src_frame_idxs")) == [3, 7]
+        assert cam.meta("src_frame_idxs").tolist() == [[3], [7]]
         # unknown keys (both accessors are registry-checked)
         with pytest.raises(ValueError, match="unknown attr"):
             cam.set_attr("bogus", 1)
@@ -60,29 +60,8 @@ def test_subclass_registries_are_checked(tmp_path):
         H5Base.set_meta(cam, "scene", None)
         assert cam.meta("scene") is None
         # the multi-key convenience sets only the keys given
-        assert cam.set_meta(dataset="d", seq="q") is cam
-        assert cam.dataset == "d" and cam.seq == "q" and cam.scene is None
-
-
-def test_rig_registries_have_no_seq(tmp_path):
-    from h5scene import H5CamRig
-    p = str(tmp_path / "rig.h5")
-    # two identical cams (same dataset/scene), minimal rgb
-    import cv2
-    cams = []
-    for i in (0, 1):
-        cp = str(tmp_path / f"c{i}.h5")
-        with H5Cam.create(cp, 2, 8, 8) as c:
-            c.set_rgb_bytes([cv2.imencode(".jpg", np.full((8, 8, 3), i + 1, np.uint8))[1].tobytes()] * 2)
-            c.set_meta(dataset="d", scene="s")
-        cams.append(cp)
-    with H5CamRig.build(p, cams, suffix="v") as rig:
-        assert "seq" not in H5CamRig.META_KEYS
-        assert "seq" not in H5CamRig.ATTR_KEYS
-        assert rig.dataset == "d" and rig.scene == "s" and rig.suffix == "v"
-        assert "seq" not in type(rig).__dict__   # no seq property at all
-        assert not hasattr(rig, "seq")
-        assert len(rig.cam_files) == 2 and list(rig.cam_hw) == [(8, 8), (8, 8)]
+        assert cam.set_meta(dataset="d", seqs=["q"]) is cam
+        assert cam.dataset == "d" and cam.seqs == ["q"] and cam.scene is None
 
 
 def test_meta_registry_is_all_metasp(tmp_path):
@@ -95,7 +74,7 @@ def test_meta_registry_is_all_metasp(tmp_path):
     # a non-str tags value / key is rejected by the spec, not a legacy branch
     class C(H5Cam):
         pass
-    with H5Cam.create(str(tmp_path / "c.h5"), 2, 4, 4) as cam:
+    with H5Cam.create(str(tmp_path / "c.h5"), 2, 1, 4, 4) as cam:
         with pytest.raises(TypeError, match="must be a str"):
             cam.set_meta(tags={"a": 5})
         cam.set_meta(tags={"a": "x"})

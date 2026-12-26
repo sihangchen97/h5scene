@@ -100,7 +100,7 @@ def test_set_triangles_rejects_bad_indices(tmp_path):
 
 
 def test_bad_ptnum_via_raw_h5py(tmp_path):
-    """D5: an out-of-range ptnum written through raw h5py still opens (shape
+    """An out-of-range ptnum written through raw h5py still opens (shape
     checks only); the read-time value check raises."""
     f = str(tmp_path / "e.geo.h5")
     g = H5Geo.create(f, np.zeros((4, 3), np.float32))
@@ -169,7 +169,7 @@ def test_unknown_point_dataset_rejected_at_open(tmp_path):
 
 
 def test_custom_attribute_allowed(tmp_path):
-    """D10: a custom name with a whitelisted dtype + the length rule passes."""
+    """A custom name with a whitelisted dtype + the length rule passes."""
     g = H5Geo.create(str(tmp_path / "k.geo.h5"), np.zeros((4, 3), np.float32))
     g.set_point_attr("elevation", np.arange(4, dtype=np.float32))
     assert g.point_attrs == {"P", "elevation"}
@@ -202,7 +202,7 @@ def test_failed_create_removes_file(tmp_path):
 
 def test_meta_keys(tmp_path):
     g = H5Geo.create(str(tmp_path / "n.geo.h5"), np.zeros((4, 3), np.float32))
-    assert g.is_metric is False                 # default False (D3)
+    assert g.is_metric is False                 # default False
     g.set_meta(dataset="demo", scene="room_01", split="train",
                tags={"kind": "gt"})
     assert g.dataset == "demo" and g.scene == "room_01"

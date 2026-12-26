@@ -23,7 +23,7 @@ def _full_scene(tmp_path):
     """Scene with every section populated, 2x2 frames of HxW."""
     rng = np.random.default_rng(0)
     out = str(tmp_path / "policy.h5")
-    s = H5Cam.create(out, 2, H, W)
+    s = H5Cam.create(out, 2, 1, H, W)
     s.set_rgb(rng.integers(0, 256, (2, H, W, 3)).astype(np.uint8))
     s.set_depth_mm(rng.integers(100, 3000, (2, H, W)).astype(np.uint16))
     m = np.ones((2, H, W), bool)
@@ -99,7 +99,7 @@ def test_depth_size_beats_raw_and_png_budget(tmp_path):
     d = np.load(DEPTH_PROBE)
     H_, W_ = d.shape
     out = str(tmp_path / "depth_only.h5")
-    s = H5Cam.create(out, 1, H_, W_)
+    s = H5Cam.create(out, 1, 1, H_, W_)
     s.set_depth_mm(d)
     s.close()
     size = Path(out).stat().st_size
@@ -116,10 +116,10 @@ def test_rgb_stored_jpg95_smaller_than_png_and_lossy(tmp_path):
     img = cv2.imdecode(np.frombuffer(RGB_PROBE.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
     h_, w_ = img.shape[:2]
     out = str(tmp_path / "rgb_only.h5")
-    s = H5Cam.create(out, 1, h_, w_)
+    s = H5Cam.create(out, 1, 1, h_, w_)
     s.set_rgb([img])
     s.close()
-    stored = h5py.File(out, "r")["img"]["0"][:]   # raw stored bytes
+    stored = h5py.File(out, "r")["img"]["0_0"][:]   # raw stored bytes
     png = cv2.imencode(".png", img)[1]
     assert len(stored) < 0.5 * len(png), (
         f"rgb no longer smaller than png: {len(stored)} vs {len(png)} B — "
@@ -132,7 +132,7 @@ def test_rgb_stored_jpg95_smaller_than_png_and_lossy(tmp_path):
 # ---- H5Geo (static geometry): the sweep in tests/probes/geo/README.md -------
 # run 2026-11-13 on the 5 sample plys.
 # Owner decision: every multi-byte attribute (P, N, ptnum) keeps gzip4 + shuffle
-# (the C1 pick) for consistency with /depth, although the sweep measured
+# for consistency with /depth, although the sweep measured
 # gzip6+sh marginally faster for P/N — recorded in tests/probes/geo/README.md.
 # Cd: gzip4, NO shuffle (1-byte: the byte-permute has nothing to split).
 # Chunks: 262144 rows for the point attributes, 65536 for ptnum.
