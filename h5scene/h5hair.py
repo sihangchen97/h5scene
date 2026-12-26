@@ -187,6 +187,13 @@ class H5Hair(H5Base):
             return P.reshape(self.S, -1, 3)
         return resample(P, self.counts, K)
 
+    def level(self, K, t=None):
+        """-> (S,K,3) float64 at K = 9, 17, 33, 65, 129 or 257 points (levels.py) and (S,) the largest distance to a stored point."""
+        from .levels import error, fit
+        P, c = self.P() if t is None else self.frame(t), self.counts
+        C = fit(P, c, K)
+        return C, error(C, P, c)
+
     # ---- attributes ----
     def _set(self, g, name, a, rows, table):
         if not name or "/" in name:
