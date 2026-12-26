@@ -96,6 +96,9 @@ b = t2h(m, uv, mask=n > 0)                  # texture -> points
 
 `h5scene.uvmetric`: real sizes on a uv map. `skin_area(geo, H, W)`, `metric(geo, H, W)` (metric tensor per texel step), `resolution_for(geo, cell=.001)` (map size for 1 mm texels), `rasterize`.
 K = points along the strand, L = height above the skin: not the same axis. Row 0 of a map is the top of the image (v = 1).
+
+**UV rule, for every uv in every file:** u goes left to right, v goes bottom to top, both 0-1. In an array: column = u W, row = (1 - v) H.
+Data with another convention, or with a wrong uv, is corrected when it is imported, not when it is read; keep the source values in an attribute of their own (`root_uv_source`). To test a uv: the point it names on the mesh must be the strand's root.
 Hair points are stored as they came; `strands(K)` resamples by arc length on reading.
 `refine(P, count, m)` (`h5scene.levels`) adds points between the stored ones, 8 -> 15 -> 29, and leaves those where they are; `coarsen` undoes it.
 `C, err = hair.level(33)`: 9, 17, 33, 65, 129 or 257 points on a fitted spline, for fewer points than stored or one size for all strands; going up and down is exact (`h5scene.levels`: `fit`, `up`, `down`, `split`, `join`, `evaluate`). `mesh()` refuses another mesh, or another uv layout for textures.
