@@ -1,4 +1,9 @@
-"""Strands at 2**n + 1 points: every level's points are a subset of the next one's, so going up and back down changes nothing.
+"""Strands with more or fewer points, so that going up and back down changes nothing.
+
+FINER than stored: refine(P, count, m) puts points between the stored ones, K -> (K-1) 2**m + 1 per strand (8 -> 15 -> 29), any K, also
+mixed. The stored points stay in place, bit for bit; coarsen() takes the added ones out again.
+
+COARSER than stored, or one size for all strands: levels of 2**n + 1 points, each a subset of the next.
 
 A level with K = 9, 17, 33, 65, 129 or 257 points is the natural cubic spline through K points, equally spaced in t = arc length / length.
 The numbers are points on the hair, not control points off it. A coarse spline is also a spline of every finer level, exactly.
@@ -146,6 +151,64 @@ def level_for(P, count, tol):
         if not len(todo):
             break
     return K, err
+
+
+def _spline_second(s, X):
+    """Second derivatives of the natural cubic splines through X (S,K,3) at the knots s (S,K)."""
+    S, K, _ = X.shape
+    h = np.diff(s, axis=1)[..., None]
+    M = np.zeros_like(X)
+    if K < 3:
+        return M
+    r = 6 * np.diff(np.diff(X, axis=1) / h, axis=1)                                      # one tridiagonal system per strand (Thomas)
+    b, c = 2 * (h[:, :-1] + h[:, 1:]), h[:, 1:]
+    cp, rp = np.zeros((S, K - 2, 1)), np.zeros((S, K - 2, 3))
+    for i in range(K - 2):
+        d = b[:, i] - (h[:, i] * cp[:, i - 1] if i else 0)
+        cp[:, i] = c[:, i] / d
+        rp[:, i] = (r[:, i] - (h[:, i] * rp[:, i - 1] if i else 0)) / d
+    for i in range(K - 3, -1, -1):
+        M[:, i + 1] = rp[:, i] - cp[:, i] * M[:, i + 2]
+    return M
+
+
+def refine(P, count, m=1):
+    """Strands (M,3) + points per strand -> the same with every segment cut into 2**m on the cubic spline through the stored points
+    (knots by distance, no curvature at the two ends). The stored points are kept bit for bit: they are every 2**m-th point of the result.
+    Then resample(*refine(P, count, 3), K) for K points: nearer the hair than resampling the straight segments, unless the stored points
+    are too few for the curls. Points added this way are a guess between the stored ones, not data."""
+    P, count = np.asarray(P), np.asarray(count, np.int64)
+    if m < 0 or P.ndim != 2 or P.shape[1] != 3 or P.dtype.kind != "f" or count.min() < 1 or count.sum() != len(P):
+        raise ValueError(f"need float (M,3) points, a count that sums to M and m >= 0, got {P.dtype} {P.shape}, {count.sum()}, {m}")
+    n = 2 ** m
+    new = (count - 1) * n + 1
+    o, q = np.r_[0, np.cumsum(count)], np.r_[0, np.cumsum(new)]
+    out = np.empty((q[-1], 3), P.dtype)
+    for k in np.unique(count):
+        who = np.where(count == k)[0]
+        for w in np.array_split(who, len(who) * k // 2_000_000 + 1):
+            F = P[o[w][:, None] + np.arange(k)]
+            if k > 1 and n > 1:
+                X = F.astype(np.float64)
+                h = np.linalg.norm(np.diff(X, axis=1), axis=2)
+                h = np.maximum(h, 1e-6 * np.maximum(h.sum(1, keepdims=True), 1e-30))     # repeated points
+                M = _spline_second(np.c_[np.zeros(len(w)), np.cumsum(h, 1)], X)
+                b = (np.arange(1, n) / n)[None, None, :, None]
+                a, hh = 1 - b, h[:, :, None, None] ** 2 / 6
+                Y = (a * X[:, :-1, None] + b * X[:, 1:, None] + hh * ((a ** 3 - a) * M[:, :-1, None] + (b ** 3 - b) * M[:, 1:, None]))
+                for j in range(1, n):
+                    out[q[w][:, None] + np.arange(k - 1) * n + j] = Y[:, :, j - 1]
+            out[q[w][:, None] + np.arange(k) * n] = F
+    return out, new
+
+
+def coarsen(P, count, m=1):
+    """Undo refine(…, m): every 2**m-th point."""
+    count, n = np.asarray(count, np.int64), 2 ** m
+    if ((count - 1) % n).any():
+        raise ValueError(f"every strand needs a multiple of {n} segments; refine() makes such strands")
+    i = np.arange(len(P)) - np.repeat(np.r_[0, np.cumsum(count)][:-1], count)
+    return np.asarray(P)[i % n == 0], (count - 1) // n + 1
 
 
 def split(C):

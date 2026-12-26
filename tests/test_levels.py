@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from h5scene import H5Hair
-from h5scene.levels import LEVELS, down, error, evaluate, fit, join, level_for, split, up
+from h5scene.levels import LEVELS, coarsen, down, error, evaluate, fit, join, level_for, refine, split, up
 
 
 def _helix(n, turns=3, S=5, seed=0):
@@ -77,3 +77,35 @@ def test_from_a_file(tmp_path):
         C, e = h.level(33)
         assert np.array_equal(C, fit(h.P(), h.counts, 33)) and np.array_equal(e, error(C, h.P(), h.counts))
         assert np.array_equal(h.strands(), X)                                              # the stored points are untouched
+
+
+def test_refine_keeps_every_stored_point_and_coarsen_undoes_it():
+    rng = np.random.default_rng(0)
+    c = np.array([8, 1, 2, 13, 8, 100])
+    P = np.concatenate([np.cumsum(rng.normal(size=(k, 3)), 0) for k in c]).astype(np.float32)
+    F, f = refine(P, c, 3)
+    assert f.tolist() == [57, 1, 9, 97, 57, 793] and F.dtype == np.float32
+    for m in (3, 1):                                                                       # all at once, or level by level
+        B, b = F, f
+        for _ in range(3 // m):
+            B, b = coarsen(B, b, m)
+        assert np.array_equal(B, P) and np.array_equal(b, c)
+    G, g = refine(P, c, 1)
+    assert np.array_equal(coarsen(F, f, 2)[0], G) and g[0] == 15                           # one curve, read at several densities
+    with pytest.raises(ValueError):
+        coarsen(P, c)
+
+
+def test_refined_points_lie_nearer_the_true_curve_than_straight_segments():
+    X, T = _helix(17, turns=1.5), _helix(4 * 16 + 1, turns=1.5)
+    F, f = refine(*_flat(X), 2)
+    e = np.linalg.norm(F.reshape(T.shape) - T, axis=2)
+    line = np.stack([[np.interp(np.arange(65) / 4, np.arange(17), X[i, :, k]) for k in range(3)] for i in range(len(X))]).transpose(0, 2, 1)
+    line = np.linalg.norm(line - T, axis=2).max()
+    assert e[:, 8:-8].max() < .05 * line and e.max() < .5 * line                          # the spline has no curvature at its two ends
+
+
+def test_refine_survives_repeated_points_and_straight_strands():
+    P = np.array([[0, 0, 0], [0, 0, 1], [0, 0, 1], [0, 0, 2.]])
+    F, _ = refine(P, [4], 2)
+    assert np.isfinite(F).all() and np.allclose(F[:, :2], 0) and F[:, 2].min() > -.2 and F[:, 2].max() < 2.2
