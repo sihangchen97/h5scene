@@ -65,7 +65,7 @@ All reproduced first, then fixed; regression tests in `tests/test_issue_bugs.py`
 - **geom (#117):** `photo` / `photo_id` wrapped around on uint8 images.
 - **pack (#118):** `src_frame_ids` were dropped without a word; kept when complete and unique, else a warning.
 - **H5Hair (#119, #120):** `count` could be overwritten with values that do not add up; an attribute name with `/` made the file unreadable.
-- **H5HairTex (#121, #122):** maps with different numbers of frames in one file; an unclear error for a NaN uv in `p2g`.
+- **H5HairTex (#121, #122):** maps with different numbers of frames in one file; an unclear error for a NaN uv in `h2t`.
 - **verify / check (#123, #124):** valid hair files failed `verify`, valid H5Geo files failed `check`.
 - **set_meta (#125):** `clip_ids` and `timestamps` set in one call were checked against the old values.
 - **check (#126):** cx was compared with the widest recording, not with its own.

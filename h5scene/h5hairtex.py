@@ -1,6 +1,6 @@
 """H5HairTex: hair as TEXTURES over the skin's UV, 2-D and 3-D (height above the skin) — what a network reads and writes, or a
 simulation keeps on the skin. Dense arrays that move with the skin; not a voxel grid in world space.
-The same hair as strands is H5Hair; p2g / g2p go between the two.
+The same hair as strands is H5Hair; h2t / t2h go between the two.
 
     <name>.hairtex.h5
       attrs  is_metric bool, up "y" | "z", fps float (iff a map has T), mesh + mesh_id (the H5Geo's uv_id)     [last two optional]
@@ -36,8 +36,8 @@ def texel(uv, H, W):
             np.clip(np.floor(uv[:, 0] * W), 0, W - 1).astype(np.int64))
 
 
-def p2g(uv, a, H, W, h=None, h_edges=None, reduce="mean"):
-    """Points -> texture (the P2G of a particle/grid method). a (S,...) at uv (S,2) -> map (H,W,...) and count (H,W); empty texels are 0.
+def h2t(uv, a, H, W, h=None, h_edges=None, reduce="mean"):
+    """Points -> texture (what particle/grid methods call P2G). a (S,...) at uv (S,2) -> map (H,W,...) and count (H,W); empty texels are 0.
     With heights h (S,) and h_edges (L+1,): map (H,W,L,...), count (H,W,L); points outside the layers are left out.
     reduce "mean", or "sum" for quantities that add up (mass, momentum, area)."""
     a = np.asarray(a)
@@ -61,8 +61,8 @@ def p2g(uv, a, H, W, h=None, h_edges=None, reduce="mean"):
     return out.reshape(shape + a.shape[1:]).astype(np.float32), count.reshape(shape)
 
 
-def g2p(m, uv, mask=None, mode="bilinear"):
-    """Texture -> points (G2P): map (H,W,...) read at uv (S,2) -> (S,...). mask (H,W) bool: texels that hold something; bilinear gives
+def t2h(m, uv, mask=None, mode="bilinear"):
+    """Texture -> points: map (H,W,...) read at uv (S,2) -> (S,...). mask (H,W) bool: texels that hold something; bilinear gives
     the others no weight, so islands do not fade at their border. A point with no valid texel around it gets NaN.
     It does not cross UV seams: the texel next door in 3-D may be elsewhere in the map."""
     m, uv = np.asarray(m), np.asarray(uv, np.float64)

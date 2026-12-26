@@ -4,7 +4,7 @@
   (rows), N = recordings (columns), padded to the longest.
 - H5Geo  (h5geo.py)  — world-frame geometry (points / vertices / prims), optional motion and colour textures.
 - H5Hair (h5hair.py) — one groom (hair or fur) as points: strands with any number of points, optional motion.
-- H5HairTex (h5hairtex.py) — hair as textures over the skin's UV: 2-D maps, strand maps, 3-D textures; p2g / g2p.
+- H5HairTex (h5hairtex.py) — hair as textures over the skin's UV: 2-D maps, strand maps, 3-D textures; h2t / t2h.
 - H5Base (h5base.py) — the file handle under all of them: open/create, attr / set_attr, meta /
   set_meta (checked against the subclass's ATTR_KEYS / META_KEYS), peek.
 

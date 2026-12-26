@@ -625,14 +625,14 @@ def test_119_120_hair_count_and_attribute_names(tmp_path):
 
 def test_121_122_hair_maps_share_the_frames_and_nan_uv_is_refused(tmp_path):
     from h5scene import H5HairTex
-    from h5scene.h5hairtex import p2g
+    from h5scene.h5hairtex import h2t
     with H5HairTex.create(str(tmp_path / "t.h5"), up="y") as g:
         g.set_map("a", np.zeros((3, 2, 2, 1)), "THWC", fps=24)
         with pytest.raises(ValueError, match="frames"):
             g.set_map("b", np.zeros((5, 2, 2, 1)), "THWC", fps=24)
         g.set_map("a", np.zeros((5, 2, 2, 1)), "THWC", fps=24)       # replacing the only one is fine
     with pytest.raises(ValueError, match="uv has NaN"):
-        p2g(np.array([[np.nan, .5]]), np.ones((1, 1)), 4, 4)
+        h2t(np.array([[np.nan, .5]]), np.ones((1, 1)), 4, 4)
 
 
 def test_123_124_verify_and_check_accept_every_class(tmp_path):

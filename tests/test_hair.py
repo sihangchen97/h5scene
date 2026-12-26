@@ -5,7 +5,7 @@ import pytest
 
 from h5scene import H5Geo, H5Hair, H5HairTex
 from h5scene.h5hair import resample
-from h5scene.h5hairtex import g2p, p2g, texel
+from h5scene.h5hairtex import t2h, h2t, texel
 
 
 def _mixed(seed=0):
@@ -168,24 +168,24 @@ def test_texel_convention_matches_images():
     assert i.tolist() == [0, 3, 0, 3] and j.tolist() == [0, 7, 7, 0]
 
 
-def test_p2g_mean_sum_and_layers():
+def test_h2t_mean_sum_and_layers():
     uv = np.array([[.1, .9], [.1, .9], [.9, .1]])
     a = np.array([[1., 0], [3, 0], [5, 1]])
-    m, n = p2g(uv, a, 2, 2)
+    m, n = h2t(uv, a, 2, 2)
     assert m[0, 0].tolist() == [2, 0] and m[1, 1].tolist() == [5, 1] and n.tolist() == [[2, 0], [0, 1]]
-    m, n = p2g(uv, a, 2, 2, h=np.array([.001, .003, .9]), h_edges=[0, .002, .004], reduce="sum")
+    m, n = h2t(uv, a, 2, 2, h=np.array([.001, .003, .9]), h_edges=[0, .002, .004], reduce="sum")
     assert m[0, 0].tolist() == [[1, 0], [3, 0]] and n.sum() == 2       # the point above the top layer is left out
 
 
-def test_g2p_is_exact_for_linear_maps_and_respects_the_mask():
+def test_t2h_is_exact_for_linear_maps_and_respects_the_mask():
     H, W = 16, 32
     v, u = np.meshgrid(1 - (np.arange(H) + .5) / H, (np.arange(W) + .5) / W, indexing="ij")
     m = np.stack([u, v], -1)
     uv = np.random.default_rng(0).uniform(.1, .9, (200, 2))
-    assert np.allclose(g2p(m, uv), uv, atol=1e-5)
+    assert np.allclose(t2h(m, uv), uv, atol=1e-5)
     one = np.zeros((4, 4), bool)
     one[1, 1] = True
-    out = g2p(np.full((4, 4, 1), 7.), [[.4, .6], [.95, .05]], one)     # near the one valid texel: its value; far away: NaN
+    out = t2h(np.full((4, 4, 1), 7.), [[.4, .6], [.95, .05]], one)     # near the one valid texel: its value; far away: NaN
     assert out[0, 0] == 7 and np.isnan(out[1, 0])
 
 

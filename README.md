@@ -7,7 +7,7 @@ Per-scene HDF5 writers and readers, one layout. Since 2026-12-26 `H5Cam` is **(T
   (rows), N = recordings (columns), padded to the longest.
 - H5Geo  (h5geo.py)  — world-frame geometry (points / vertices / prims), optional motion and colour textures.
 - H5Hair (h5hair.py) — one groom (hair or fur) as points: strands with any number of points, optional motion.
-- H5HairTex (h5hairtex.py) — hair as textures over the skin's UV: 2-D maps, strand maps, 3-D textures (height above the skin); p2g / g2p.
+- H5HairTex (h5hairtex.py) — hair as textures over the skin's UV: 2-D maps, strand maps, 3-D textures (height above the skin); h2t / t2h.
 - H5Base (h5base.py) — the file handle under all of them: open/create, attr / set_attr, meta /
   set_meta (checked against the subclass's ATTR_KEYS / META_KEYS), peek.
 
@@ -90,8 +90,8 @@ tex = H5HairTex.create("groom.hairtex.h5", up="z", is_metric=True)     # texture
 tex.set_map("length", a, "HWC"); tex.set_map("offset", a, "HWKC", frame="tangent"); tex.set_map("density", a, "HWLC", h_edges=e)
 tex.set_mesh("skin.geo.h5"); tex.map("offset")
 
-m, n = p2g(uv, a, H, W, h=h, h_edges=e)     # points -> texture       from h5scene.h5hairtex import p2g, g2p
-b = g2p(m, uv, mask=n > 0)                  # texture -> points
+m, n = h2t(uv, a, H, W, h=h, h_edges=e)     # points -> texture       from h5scene.h5hairtex import h2t, t2h
+b = t2h(m, uv, mask=n > 0)                  # texture -> points
 ```
 
 `h5scene.uvmetric`: real sizes on a uv map. `skin_area(geo, H, W)`, `metric(geo, H, W)` (metric tensor per texel step), `resolution_for(geo, cell=.001)` (map size for 1 mm texels), `rasterize`.
