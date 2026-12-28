@@ -31,17 +31,17 @@ import h5py
 import numpy as np
 
 from .h5cam import H5Cam
-from .verify import OPEN_ONLY, verify_open
+from .verify import CAMS, OPEN_ONLY, verify_open
 
 # the invalid-sentinel value in the stored raw depth (the same as verify.py)
 _U16_MAX = int(np.iinfo(np.uint16).max)
 
 
-def _check_cam(path, n_sample=3):
+def _check_cam(path, n_sample=3, cls=H5Cam):
     """One H5Cam file, light read. -> the checks dict (verify shape)."""
     out = {"ok": True, "checks": {}}
     try:
-        pk = H5Cam.peek(path)
+        pk = cls.peek(path)
     except Exception as e:  # noqa: BLE001 — a foreign/corrupt file must not crash the scan
         out["ok"] = False
         out["checks"]["open"] = {"ok": False, "error": f"{type(e).__name__}: {e}"}
@@ -117,7 +117,7 @@ def _check_cam(path, n_sample=3):
         meds = []
         has_depth = False           # set below; False if open failed before reaching it
         try:
-            with H5Cam.open(path) as cam:
+            with cls.open(path) as cam:
                 has_depth = cam.has("depth")
                 ts = cam.frames[ks].tolist()
                 for t, n in ts:
@@ -171,7 +171,7 @@ def check_file(path, n_sample=3):
     res["file_type"] = ft
     if ft in OPEN_ONLY:                                  # geometry and hair: opening them is the check
         return verify_open(path, ft)
-    res.update(_check_cam(path, n_sample))
+    res.update(_check_cam(path, n_sample, CAMS.get(ft, H5Cam)))
     return res
 
 

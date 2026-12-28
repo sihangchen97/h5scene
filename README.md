@@ -5,6 +5,8 @@ Per-scene HDF5 writers and readers, one layout. Since 2026-12-26 `H5Cam` is **(T
 ```
 - H5Cam  (h5cam.py)  — N recordings of one scene in ONE file, (T, N, H, W): T = time
   (rows), N = recordings (columns), padded to the longest.
+- H5Video (h5video.py) — an H5Cam whose images are videos: the same grid, K, poses, depth and calls; the video files are
+  stored byte for byte, one fps per file, offsets[n] = the row frame 0 of recording n sits in.
 - H5Geo  (h5geo.py)  — world-frame geometry (points / vertices / prims), optional motion and colour textures.
 - H5Hair (h5hair.py) — one groom (hair or fur) as points: strands with any number of points, optional motion.
 - H5HairTex (h5hairtex.py) — hair as textures over the skin's UV: 2-D maps, strand maps, 3-D textures (height above the skin); h2t / t2h.
@@ -63,6 +65,8 @@ Reading:
             cam.depth_mm(t, n); cam.depth_meters(t, n); cam.mask(t, n); cam.depth_mask(t, n)
             cam.K(t, n); cam.pose_c2w(t, n)
         cam.stack("depth"); cam.stack("K"); cam.stack("cam_ids")   # (F, …), the order of cam.frames
+        for t, im in cam.iter_rgb(n, start=0, stop=None, step=1): …   # one recording in time order
+        cam.rgbs([30, 2, 7], n)                   # a batch, (3, H, W, 3), in the order asked for
         cam.clip_ids; cam.synced(a, b, t); cam.views_at(t, clip_id=0); cam.rows(n)
 
 Old files (T, H, W) and H5CamRig are not read: DeprecatedLayoutError with the command, e.g.
@@ -72,6 +76,23 @@ Checks: python -m h5scene.verify <file | dir> (every frame), python -m h5scene.c
 
 A static scene filmed by one camera is still `(T, 1)`: T is the order of recording. Frames may be far apart (sampled videos): `src_frame_idxs` / `timestamps` say how far.
 Padding costs no disk space; reading a whole padded array costs memory, so read frame by frame or with `stack`.
+
+## H5Video: recordings as videos
+
+```
+v = H5Video.create("scene.h5", ["left.mp4", "right.mp4"], offsets=[0, 5], clip_ids=[0, 0])   # frame 0 of right.mp4 is row 5
+v.set_K(K); v.set_pose_c2w(P); v.set_meta(…)          # as in H5Cam, one entry per frame in the order of v.frames
+
+with H5Video.open("scene.h5") as v:
+    v.fps; v.offsets; v.video_frame(t, n)             # = t - offsets[n]
+    v.timestamps                                      # row / fps, if none were set
+    for t, im in v.iter_rgb(0): …                     # in time order: fast
+    v.rgb(t, n); v.rgbs([30, 2, 7], 0)                # any frame; a batch is decoded in time order
+    v.video_bytes(0)                                  # the original file
+```
+
+`create` reads every video once: the frames are counted, a frame rate that is not constant and files in which jumps land on a wrong frame are refused (the message has the ffmpeg command for a clean copy). Videos of different rates go into different files.
+The videos are read in place, inside the .h5 file; one decoder per recording stays open until `close()`. 1080p HEVC with a key frame every 242 frames: 3.4 ms per frame in order with 16 threads, 6.3 ms with 4 (the default, `v.threads`), 14.5 ms with 1; a jump 0.8 to 3.2 s in the same test. So read in order, use `rgbs` for batches, and give training data with random access a short key frame interval (`-g 30`) or an H5Cam. One object per thread; after a fork each process opens its own decoders.
 
 Install editable: `pip install -e .` (numpy, opencv-python, h5py). Test: `pixi run -e test test`.
 Planned, not implemented: `/motion/object` (T,N,H,W), `/object/{level,pose}`, `/tracks/*`.

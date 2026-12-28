@@ -502,9 +502,11 @@ class H5Cam(H5Base):
 
     def set_extra(self, name, values, **attrs):
         """An extra per-frame dataset h5scene has no rules for (T_raw, K_native, …): values (F, …) in the order of
-        cam.frames, stored (T, N, …) with NaN / -1 / False in empty slots; read it with stack(name). attrs: attributes."""
+        cam.frames, stored (T, N, …) with NaN / -1 / False in empty slots; read it with stack(name). attrs: attributes.
+        A name may have a group. Convention: "custom/x" = the dataset's own data that is used, "source/x" = original values
+        kept as a record only."""
         a = np.asarray(values)
-        if name in (*SECTIONS, "img", "meta"):
+        if name.split("/")[0] in (*SECTIONS, "img", "meta", "video"):
             raise ValueError(f"{name} has its own writer")
         if a.shape[:1] != (len(self),) or a.dtype.kind not in "fiub":
             raise ValueError(f"{name}: one number or array for each of the {len(self)} frames, got {a.dtype} {a.shape}")
@@ -527,6 +529,23 @@ class H5Cam(H5Base):
     def bgr(self, t=None, n=None):
         """Frame (t, n) decoded as (H, W, 3) uint8 BGR (a copy, for direct cv2 use)."""
         return decode_rgb(self.img_bytes(t, n, _name="bgr"))[:, :, ::-1].copy()
+
+    def iter_rgb(self, n, start=0, stop=None, step=1):
+        """(t, image) of recording n in time order, one image in memory at a time; rows start <= t < stop, every step-th
+        of the frames that exist."""
+        r = self.rows(n)
+        for t in r[(r >= start) & (r < (self.T if stop is None else stop))][::step].tolist():
+            yield t, self.rgb(t, n)
+
+    def rgbs(self, ts, n):
+        """(len(ts), H, W, 3) uint8 RGB: the rows ts of recording n, in the order given. Each is decoded once, in time order."""
+        ts = [int(t) for t in ts]
+        for t in ts:                                    # all or nothing, before the first image is decoded
+            self._slot(t, n, "rgbs")
+        out = np.empty((len(ts), *self._hw[n], 3), np.uint8)
+        for t in sorted(set(ts)):
+            out[[i for i, x in enumerate(ts) if x == t]] = self.rgb(t, n)
+        return out
 
     def _own(self, f, n):
         h, w = self._hw[n]

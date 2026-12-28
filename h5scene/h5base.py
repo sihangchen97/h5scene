@@ -130,6 +130,7 @@ def refuse_old_layout(path, attrs):
 def wrong_class_hint(path, file_type):
     """What to do with a file that was opened with the wrong class."""
     return {"h5cam": " — these are recordings (T, N, H, W): open it with H5Cam",
+            "h5video": " — these are recordings stored as videos: open it with H5Video",
             "h5geo": " — this is geometry: open it with H5Geo",
             "h5hair": " — these are hair strands: open it with H5Hair",
             "h5hairtex": " — these are hair textures: open it with H5HairTex"}.get(str(file_type), "")

@@ -27,12 +27,17 @@ from .h5cam import H5Cam
 from .h5geo import H5Geo
 from .h5hair import H5Hair
 from .h5hairtex import H5HairTex
+from .h5video import H5Video
 
 # the invalid-sentinel value (0 and 65535 are both "invalid")
 _U16_MAX = int(np.iinfo(np.uint16).max)
 
 
-def verify_file(path):
+# the classes with recordings: read frame by frame
+CAMS = {c.FILE_TYPE: c for c in (H5Cam, H5Video)}
+
+
+def verify_file(path, cls=H5Cam):
     """One H5Cam file -> {"path", "ok", "checks" {name: {...}}}. A file that is not an H5Cam, is in
     an old layout, or does not exist is a hard failure. NOT a light read: it reads every depth
     frame (one at a time) and every img frame (H5Cam.peek is the light one)."""
@@ -41,7 +46,7 @@ def verify_file(path):
         out["checks"]["open"] = {"ok": False, "error": "file missing"}
         return out
     try:
-        cam = H5Cam.open(path)
+        cam = cls.open(path)
     except Exception as e:
         out["checks"]["open"] = {"ok": False, "error": f"{type(e).__name__}: {e}"}
         return out
@@ -127,8 +132,8 @@ def verify_any(path):
     except Exception as e:
         return {"path": str(path), "ok": False, "checks": {"open": {
             "ok": False, "error": f"{type(e).__name__}: {e}"}}}
-    if ft in ("h5cam", "h5camrig"):                      # an old layout fails at open, with the command to convert it
-        return verify_file(path)
+    if ft in CAMS or ft == "h5camrig":                   # an old layout fails at open, with the command to convert it
+        return verify_file(path, CAMS.get(ft, H5Cam))
     if ft in OPEN_ONLY:
         return verify_open(path, ft)
     return {"path": str(path), "ok": False, "checks": {"open": {

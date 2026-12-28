@@ -2,6 +2,8 @@
 
 - H5Cam  (h5cam.py)  — N recordings of one scene in ONE file, (T, N, H, W): T = time
   (rows), N = recordings (columns), padded to the longest.
+- H5Video (h5video.py) — an H5Cam whose images are videos: the same grid, K, poses, depth and calls; the video files are
+  stored byte for byte, one fps per file, offsets[n] = the row frame 0 of recording n sits in.
 - H5Geo  (h5geo.py)  — world-frame geometry (points / vertices / prims), optional motion and colour textures.
 - H5Hair (h5hair.py) — one groom (hair or fur) as points: strands with any number of points, optional motion.
 - H5HairTex (h5hairtex.py) — hair as textures over the skin's UV: 2-D maps, strand maps, 3-D textures; h2t / t2h.
@@ -60,6 +62,8 @@ Reading:
             cam.depth_mm(t, n); cam.depth_meters(t, n); cam.mask(t, n); cam.depth_mask(t, n)
             cam.K(t, n); cam.pose_c2w(t, n)
         cam.stack("depth"); cam.stack("K"); cam.stack("cam_ids")   # (F, …), the order of cam.frames
+        for t, im in cam.iter_rgb(n, start=0, stop=None, step=1): …   # one recording in time order
+        cam.rgbs([30, 2, 7], n)                   # a batch, (3, H, W, 3), in the order asked for
         cam.clip_ids; cam.synced(a, b, t); cam.views_at(t, clip_id=0); cam.rows(n)
 
 Old files (T, H, W) and H5CamRig are not read: DeprecatedLayoutError with the command, e.g.
@@ -71,8 +75,9 @@ from .h5cam import EmptySlotError, H5Cam
 from .h5geo import H5Geo
 from .h5hair import H5Hair
 from .h5hairtex import H5HairTex
+from .h5video import H5Video
 
-__all__ = ["DeprecatedLayoutError", "EmptySlotError", "H5Base", "H5Cam", "H5Geo", "H5Hair", "H5HairTex", "MetaSpec"]
+__all__ = ["DeprecatedLayoutError", "EmptySlotError", "H5Base", "H5Cam", "H5Geo", "H5Hair", "H5HairTex", "H5Video", "MetaSpec"]
 
 
 def __getattr__(name):

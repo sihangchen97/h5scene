@@ -56,7 +56,7 @@ T = 时间(行),N = 录像(列),短的补齐到最长。
   /meta/seqs            str (N,) 每段的名字                                                             [可选]
   /meta/{src_frame_idxs, cam_ids} int64 (T,N) 空 = -1 | timestamps f64 空 = NaN | src_frame_ids str 空 = ""  [可选]
   /meta/{dataset,scene,suffix,split} str,/meta/tags/* str                                               [可选]
-  其他逐帧数据(T_raw、K_native …):(T,N,…),`set_extra` 写,`stack` 读
+  其他逐帧数据(T_raw、K_native …):(T,N,…),`set_extra` 写,`stack` 读;名字可以带组:`custom/x` = 数据集自己的、会用到的,`source/x` = 原始值,只作记录
 ```
 
 - 形状:一段视频 (T,1);不同步的多段 (最长,N) + 各不相同的 clip_ids;同步多相机 (T,N) + 相同 clip_ids;照片 (1,N) + 各不相同的 clip_ids。
@@ -67,6 +67,23 @@ T = 时间(行),N = 录像(列),短的补齐到最长。
 - K:fx、fy > 0,K[2,2] = 1,K[0,1](skew)、K[1,0]、K[2,0]、K[2,1] 都是 0,否则拒绝。
 - 带 EXIF 旋转标记的 jpg 按摆正后的像素重新编码(q95),存的尺寸 = 解码后的尺寸。
 - 旧布局((T,H,W) 文件、H5CamRig)不再读取:抛 `DeprecatedLayoutError`,给出转换命令 `python -m h5scene.upgrade`(不重编码,逐帧比对,旧文件不动)。
+
+## H5Video(`h5video.py`)— 图像是视频的 H5Cam
+
+继承 `H5Cam`:网格 (T, N, H, W)、K / T / depth / mask / meta / clip_ids 和读法都一样,只有图像的存法不同(没有 `/img`)。
+
+| 位置 | 内容 |
+|---|---|
+| attrs `file_type` | "h5video" |
+| attrs `fps` | f64,整个文件只有一个帧率;帧率不同的视频分开存 |
+| `/video/{n}` | uint8,第 n 段的视频文件原样存(不重编码);必须是连续的一块(无 chunk、无压缩),解码器按偏移直接在 .h5 里读 |
+| `/video/{n}` attrs | `frames` 数出来的帧数(不信文件头)、`gop` 平均多少帧一个关键帧 |
+| `/meta/offsets` | int64 (N,),第 n 段的第 0 帧在第几行;第 t 行 = 视频第 `t - offsets[n]` 帧;最小值为 0;创建后不能改 |
+
+- `timestamps` 没有存时按 行号 / fps 给出(空格子 NaN)。`frame_valid` 必须等于 offsets + frames,打开时检查。
+- 创建时每个视频完整读一遍:帧率不恒定,或跳转到第 i 帧与顺序数到第 i 帧结果不同,拒绝(信息里有 ffmpeg 命令)。
+- `rgb(t, n)` 按时间顺序读快,跳着读慢(要从关键帧开始解);`iter_rgb(n)` 顺序,`rgbs(ts, n)` 一批(H5Cam 也有这两个)。
+- `img_bytes`、`set_rgb*`、`allocate("img")`、`pack` 不可用(TypeError,说明用什么代替)。
 
 ## UV 规则（所有文件里的所有 uv）
 
