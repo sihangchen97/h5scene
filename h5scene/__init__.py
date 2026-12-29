@@ -22,7 +22,7 @@ File layout:
     <scene>.h5
       attrs: file_type "h5cam", TNHW int64 (4,), cam_hw int64 (N, 2) each recording's own
              (H, W), is_metric bool
-      /img/{t}_{n}   uint8 1-D image BYTES (jpg q<=95 or lossless 8-bit RGB png), own (H, W)
+      /img/{t}_{n}   uint8 1-D image BYTES (jpg q<=95, lossless 8-bit png, or the original jpg / png file with fmt="keep"), own (H, W)
       /depth         uint16 (T,N,h,w) mm, 0 AND 65535 invalid, gzip4+shuffle    [optional]
       /mask          bool   (T,N,H,W) is the DEPTH of the pixel valid, gzip4    [optional]
       /K             f32    (T,N,3,3) OpenCV pinhole                            [optional]
@@ -41,6 +41,7 @@ Writing:
     cam = H5Cam.create(path, T, N, H, W, is_metric=False, clip_ids=[0, 0, 1], frame_valid=None)
     cam.frames                  # (F, 2): the (t, n) that exist, recording by recording, then time
     cam.set_rgb(rgb, fmt="png") # one entry per frame, in the order of cam.frames: (F,H,W,3)
+    # image files, never re-encoded: cam.set_rgb_paths(paths, fmt="keep")
     cam.set_rgb_bytes(b); cam.set_rgb_paths(p); cam.set_bgr(bgr)
     cam.set_depth_mm(d); cam.set_depth_meters(d); cam.set_depth_conf_01(c); cam.set_mask(m)
     cam.set_K(K); cam.set_pose_c2w(P)            # conventions checked

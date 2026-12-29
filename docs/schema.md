@@ -46,7 +46,7 @@ T = 时间(行),N = 录像(列),短的补齐到最长。
 ```
 <scene>.h5
   attrs: file_type "h5cam" | TNHW int64 (4,) | cam_hw int64 (N,2) 每段原生 (H,W) | is_metric bool      全部必有
-  /img/{t}_{n}          图像字节 jpg q<=95 或无损 png,原生 (H,W);只有存在的帧才有
+  /img/{t}_{n}          图像字节 jpg q<=95、无损 png,或原文件字节(fmt="keep",任意质量的 jpg / 8 位 png),原生 (H,W);只有存在的帧才有
   /depth                uint16 (T,N,h,w) mm;0 与 65535 无效;gzip4+shuffle;chunk (1,1,h,w)              [可选]
   /mask                 bool   (T,N,H,W) 该像素的深度是否有效(不是"有没有帧")                          [可选]
   /K /T                 f32 (T,N,3,3) pinhole / (T,N,4,4) c2w;空格子 NaN                                [可选]

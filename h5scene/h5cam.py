@@ -399,12 +399,14 @@ class H5Cam(H5Base):
 
     def set_rgb_bytes(self, frames, fmt="jpg"):
         """a flat (F,) sequence of image BYTES. Per-frame policy in codecs.rgb (q<=95 verbatim,
-        else re-encoded q95; fmt="png": png files kept lossless)."""
+        else re-encoded q95; fmt="png": png files kept lossless; fmt="keep": jpg and png files
+        stored byte for byte, never re-encoded)."""
         self._store_img(normalize_img_bytes(frames, fmt=fmt))
 
     def set_rgb_paths(self, paths, fmt="jpg"):
         """FILE PATHS (a str/Path or a flat (F,) sequence) read from disk, same per-frame
-        policy as set_rgb_bytes. fmt="png": png files kept lossless (RGB8 verbatim)."""
+        policy as set_rgb_bytes. fmt="png": png files kept lossless (RGB8 verbatim);
+        fmt="keep": jpg and png files stored byte for byte."""
         self._store_img(normalize_img_paths(paths, fmt=fmt))
 
     def _one_size(self, what):
@@ -673,7 +675,7 @@ class H5Cam(H5Base):
     def write_frame(self, t=None, n=None, rgb=None, depth_mm=None, depth_meters=None,
                     depth_conf=None, mask=None, K=None, pose_c2w=None, rgb_fmt="jpg"):
         """Write ONE frame, slot (t, n), into the allocated sections: rgb (an (H,W,3) uint8
-        array, stored per rgb_fmt jpg|png, or its jpg/png bytes), depth_mm | depth_meters (one
+        array, stored per rgb_fmt jpg|png, or its jpg/png bytes, also "keep"), depth_mm | depth_meters (one
         of the two), depth_conf, mask, K, pose_c2w — same rules as the set_* methods, sizes =
         the recording's own (cam_hw[n]). EVERY input is validated before the first write."""
         if self._allocated is None:

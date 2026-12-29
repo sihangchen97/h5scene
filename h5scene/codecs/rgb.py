@@ -14,13 +14,17 @@ import numpy as np
 
 JPG_QUALITY = 95  # canonical rgb encoding: jpg q95 (see docs/compression.md)
 PNG_COMPRESSION = 3  # lossless; cv2 zlib level (speed/size only, never quality)
-RGB_FORMATS = ("jpg", "png")  # stored /img encodings: jpg q<=95 (lossy) | png (lossless)
+RGB_FORMATS = ("jpg", "png")  # what an ARRAY can be stored as: jpg q<=95 (lossy) | png (lossless)
+FILE_FORMATS = (*RGB_FORMATS, "keep")  # for image bytes / files also: the original bytes, never re-encoded
 _PNG_SIG = b"\x89PNG\r\n\x1a\n"
 
 
-def _check_fmt(fmt):
-    if fmt not in RGB_FORMATS:
-        raise ValueError(f"rgb fmt must be one of {RGB_FORMATS}, got {fmt!r}")
+def _check_fmt(fmt, allowed=RGB_FORMATS):
+    if fmt == "keep" and "keep" not in allowed:
+        raise ValueError('fmt="keep" stores the original bytes of an image file: use set_rgb_paths / set_rgb_bytes. '
+                         'An array has no file; use fmt="png" (lossless) or "jpg" (q95)')
+    if fmt not in allowed:
+        raise ValueError(f"rgb fmt must be one of {allowed}, got {fmt!r}")
 
 
 def is_png(data):
@@ -170,8 +174,26 @@ def jpeg_rotated(data):
 
 # ---- input normalization: ONE entry per input kind (array / image bytes /
 # file paths); each takes ONLY its kind and raises a clear error otherwise ----
+def _kept_hw(b, i):
+    """(H, W) of a jpg or png that is stored byte for byte; a clear error if it cannot be."""
+    hw = img_hw(b)
+    if hw is None:
+        raise ValueError(f'rgb frame {i}: fmt="keep" stores jpg and png files only, and this is neither')
+    if is_png(b):
+        if b[24] > 8:
+            raise ValueError(f'rgb frame {i}: fmt="keep" got a {b[24]} bit png, but frames are read as 8 bit RGB')
+    elif jpeg_rotated(b):
+        raise ValueError(f'rgb frame {i}: fmt="keep" got a jpg whose EXIF tag turns it, so its pixels do not lie as stored; '
+                         f'decode it and store the array with set_rgb(..., fmt="png"), or use fmt="jpg"')
+    return hw
+
+
 def _normalize_frames(flat, fmt="jpg"):
     """(H, W, frames) from a non-empty tuple of image bytes.
+
+    fmt="keep": every jpg or png is stored BYTE FOR BYTE, whatever its quality or
+    encoder. Refused, never re-encoded: other file types, png over 8 bit, and a
+    jpg whose EXIF tag turns it. (Alpha is dropped and gray repeated on reading.)
 
     fmt="png" only: a png input is kept lossless — an 8-bit RGB png VERBATIM
     (IHDR gives its size), any other png (alpha / gray / 16-bit) re-encoded
@@ -184,6 +206,13 @@ def _normalize_frames(flat, fmt="jpg"):
     H, W, out = None, None, []
     for i, b in enumerate(flat):
         b = bytes(b)
+        if fmt == "keep":
+            hw = _kept_hw(b, i)
+            if H is not None and hw != (H, W):
+                raise ValueError(f"rgb frame {i} size {hw} != frame 0 size {(H, W)}")
+            H, W = hw
+            out.append(b)
+            continue
         if fmt == "png" and is_png(b):
             if _png_is_rgb8(b):
                 hw = png_hw(b)
@@ -247,8 +276,9 @@ def normalize_img_bytes(frames, fmt="jpg"):
     """a flat (T,) sequence of image BYTES -> (H, W, frames (T,), all
     jpg q<=95): the per-frame policy above (q<=95 verbatim, else re-encoded
     q95). BYTES ONLY (arrays / file paths: the other entries). An empty
-    sequence is a clear error. fmt="png": png inputs kept lossless (above)."""
-    _check_fmt(fmt)
+    sequence is a clear error. fmt="png": png inputs kept lossless; fmt="keep":
+    all inputs kept byte for byte (above)."""
+    _check_fmt(fmt, FILE_FORMATS)
     return _normalize_frames(_frames_from_bytes(frames), fmt)
 
 
@@ -269,5 +299,5 @@ def normalize_img_paths(paths, fmt="jpg"):
     flat = tuple(Path(str(x)).read_bytes() for x in a)
     if not flat:
         raise ValueError("rgb paths is an empty frame sequence (no frames to store)")
-    _check_fmt(fmt)
+    _check_fmt(fmt, FILE_FORMATS)
     return _normalize_frames(flat, fmt)

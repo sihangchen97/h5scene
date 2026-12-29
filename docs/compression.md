@@ -5,6 +5,8 @@ are pinned by `tests/test_compression_policy.py`.
 
 ## Images: jpg q95 (default), or lossless png
 
+Images that already are jpg files: `fmt="keep"` stores them byte for byte. Encoding a jpg once more only loses quality.
+
 One 891 x 247 crop; `pixi run smoke-img IMAGE` repeats it on any image.
 
 | format | KB | PSNR dB | SSIM | pixels changed by > 1 |

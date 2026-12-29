@@ -15,7 +15,7 @@
                fillvalue / frame2d) + has() + is_metric; it drives
                the H5Cam writers and the tests.
 """
-from .rgb import (JPG_QUALITY, PNG_COMPRESSION, RGB_FORMATS, decode_rgb, encode_rgb,
+from .rgb import (FILE_FORMATS, JPG_QUALITY, PNG_COMPRESSION, RGB_FORMATS, decode_rgb, encode_rgb,
                   img_hw, is_png, jpeg_dqt_tables, jpeg_hw, jpeg_quality, png_hw, normalize_img_array, normalize_img_bytes,
                   normalize_img_paths)
 from .depth import (MM_MAX, conf_frame, depth_hw_ok, depth_mask, meters_frame,
@@ -27,7 +27,7 @@ from .sections import (CUSTOM_DTYPES, FRAME_SHAPE, GEO_ATTRS, GeoSpec,
 
 __all__ = [
     "JPG_QUALITY", "decode_rgb", "encode_rgb", "jpeg_dqt_tables", "jpeg_quality",
-    "jpeg_hw", "PNG_COMPRESSION", "RGB_FORMATS", "img_hw", "is_png", "png_hw",
+    "jpeg_hw", "PNG_COMPRESSION", "RGB_FORMATS", "FILE_FORMATS", "img_hw", "is_png", "png_hw",
     "normalize_img_array", "normalize_img_bytes", "normalize_img_paths",
     "MM_MAX", "conf_frame", "depth_hw_ok", "depth_mask", "meters_frame", "mm_frame",
     "to_conf", "to_mask", "to_mm", "to_meters_mm",
